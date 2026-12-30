@@ -11,6 +11,12 @@ if (args is ["--idle-fixture"])
     return;
 }
 
+if (args is ["--report", var directory])
+{
+    Console.WriteLine(JsonSerializer.Serialize(new Project(directory).ReportSummary()));
+    return;
+}
+
 var root = Directory.GetCurrentDirectory();
 var fixture = Path.Combine(root, "build", "tests-" + Guid.NewGuid().ToString("N"));
 var p = new Project(fixture);
@@ -124,6 +130,21 @@ for (int i=0;i<names.Length;i++)
 sample+="Best strategy: general.bat\n";
 var ranked=Project.Rank(sample,names,targets);
 Assert(ranked.Length==5 && ranked[0].name==names[6] && ranked[0].ping==17,"top five with no failures");
+var limited = sample.Replace("TLS1.3:OK","TLS1.3:UNSUP").Replace("HTTP OK:  3","HTTP OK:  2").Replace("UNSUP:  0","UNSUP:  1");
+var available = Project.Rank(limited,names,targets);
+Assert(available.Length==5 && available[0].name==names[6] && available[0].ping==17 && available[0].unsupported==1 && available[0].ok==2,"rank supported checks by ping");
+var tlsOnly = limited.Replace("HTTP:OK","HTTP:UNSUP").Replace("HTTP OK:  2","HTTP OK:  1").Replace("UNSUP:  1","UNSUP:  2");
+Assert(Project.Rank(tlsOnly,names,targets).Length==5,"one successful web check per target");
+var mixed = limited.Replace($"{names[0]}.bat (Type: standard)\n  A : HTTP:OK    TLS1.2:OK    TLS1.3:UNSUP",
+                            $"{names[0]}.bat (Type: standard)\n  A : HTTP:OK    TLS1.2:OK    TLS1.3:OK")
+                   .Replace($"{names[0]}.bat   : HTTP OK:  2, ERR:  0, UNSUP:  1",$"{names[0]}.bat   : HTTP OK:  3, ERR:  0, UNSUP:  0");
+Assert(Project.Rank(mixed,names,targets) is [{unsupported:0}],"prefer complete checks over partial results");
+foreach (var invalid in new[] {
+    tlsOnly.Replace("TLS1.2:OK","TLS1.2:UNSUP").Replace("HTTP OK:  1","HTTP OK:  0").Replace("UNSUP:  2","UNSUP:  3"),
+    limited.Replace("TLS1.2:OK","TLS1.2:ERROR"),limited.Replace("HTTP:OK","HTTP:ERROR"),
+    limited.Replace("Ping: ","Ping: ERROR "),limited.Replace("Fail:   0","Fail:   1"),
+    limited.Replace("HTTP OK:  2","HTTP OK:  1").Replace("UNSUP:  1","UNSUP:  2")
+}) Assert(Project.Rank(invalid,names,targets).Length==0,"reject failed or inconsistent checks with UNSUP");
 Assert(Project.Rank(sample.Replace(" ms"," missing"),names,targets).Length==0,"missing pings");
 foreach (string invalid in new[] {
     sample.Replace("B :","A :"),sample.Replace("B :","C :"),sample.Replace("TLS1.2:OK","TLS1.2:UNSUP"),

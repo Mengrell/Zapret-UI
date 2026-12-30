@@ -40,15 +40,18 @@ function strategySelect(){
   const best=state.reports.top;
   if(!best.length)return select('strategy',mapNames(state.strategies),selected,'Стратегия');
   const option=(name,ping)=>`<option value="${esc(name)}" ${name===selected?'selected':''}><span>${esc(name)}</span>${ping==null?'':` <small>· ${ping.toLocaleString('ru-RU')} мс</small>`}</option>`;
-  return `<select id="strategy" aria-label="Стратегия"><optgroup label="Без ошибок · по среднему пингу">
+  return `<select id="strategy" aria-label="Стратегия"><optgroup label="${best[0].unsupported?'По доступным проверкам':'Без ошибок'} · по пингу">
     ${best.map(r=>option(r.name,r.ping)).join('')}</optgroup>
     <optgroup label="Остальные стратегии">${state.strategies.filter(n=>!best.some(r=>r.name===n)).map(n=>option(n)).join('')}</optgroup></select>`;
 }
 function ranking(){
   const info=state.reports;
   if(!info.top.length)return `<section class="card">${row('pulse','Рейтинг стратегий',esc(info.reason),btn('tests','Тестировать','play'),'mint')}</section>`;
-  const rows=info.top.map((r,i)=>`<button class="score ${selected===r.name?'picked':''}" data-do="pick-${i}" title="Выбрать ${esc(r.name)} · ${r.ok} успешных проверок HTTP/TLS · ${r.targets} ответов ping"><b>${i+1}</b><span>${esc(r.name.replace(/^general \((.*)\)$/,'$1'))}</span><strong>${r.ping.toLocaleString('ru-RU')} мс</strong></button>`).join('');
-  return card('Лучшие стратегии',`<div class="scores">${rows}</div><p class="caption">Без ошибок · Средний пинг · ${esc(info.date)}</p>`,btn('tests','Новый тест','play','text'),'ratings');
+  const {ok,unsupported}=info.top[0];
+  const title=unsupported?'Лучшие по доступным проверкам':'Лучшие стратегии';
+  const checks=unsupported?`HTTP/TLS · успешно ${ok}, недоступно ${unsupported}`:'Без ошибок';
+  const rows=info.top.map((r,i)=>`<button class="score ${selected===r.name?'picked':''}" data-do="pick-${i}" title="Выбрать ${esc(r.name)} · ${checks} · Ответов ping — ${r.targets} из ${r.targets}"><b>${i+1}</b><span>${esc(r.name.replace(/^general \((.*)\)$/,'$1'))}</span><strong>${r.ping.toLocaleString('ru-RU')} мс</strong></button>`).join('');
+  return card(title,`<div class="scores">${rows}</div><p class="caption">${checks} · Средний пинг · ${esc(info.date)}</p>`,btn('tests','Новый тест','play','text'),'ratings');
 }
 const modal=$('modal');
 new MutationObserver(()=>window.chrome.webview.postMessage({id:0,cmd:'dialog',open:modal.open}))
@@ -235,7 +238,10 @@ async function perform(cmd,props={}){
       lastOutput=result.output;
       lastTitle=cmd==='tests'?'Отчёт тестирования':'Диагностика';
       if(cmd==='tests'&&props.kind==='standard'){
-        go('home');toast('Тест завершён. '+(state.reports.top.length?'Рейтинг обновлён.':state.reports.reason));
+        go('home');
+        const first=state.reports.top[0];
+        const message=first?.unsupported?'Рейтинг составлен по доступным проверкам.':'Рейтинг обновлён.';
+        toast('Тест завершён. '+(first?message:state.reports.reason));
       }else report(lastTitle,lastOutput);
       return true;
     }

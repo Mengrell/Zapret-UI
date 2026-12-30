@@ -199,6 +199,17 @@ internal sealed partial class MainWindow
                       top:['general (ALT7)','general (ALT14)','general (ALT)','general (ALT3)','general (ALT2)'].map((name,i)=>({name,ping:20+i*1.25,targets:16,ok:36}))};
                     selected=state.reports.top[0].name;render();
                     """;
+                const string limited = """
+                    state.reports.top.forEach(r=>{r.ok=23;r.unsupported=13});render();
+                    document.querySelectorAll('.score').length===5 &&
+                    document.querySelector('.ratings').innerText.includes('Лучшие по доступным проверкам') &&
+                    document.querySelector('.ratings .caption').innerText.includes('успешно 23, недоступно 13') &&
+                    document.querySelector('#strategy optgroup').label.includes('доступным проверкам')
+                    """;
+                if (await browser.ExecuteScriptAsync(demo+limited) != "true")
+                    throw new Exception("Missing results for supported checks");
+                File.AppendAllText(log,"Partial coverage ranking passed\n");
+                await CaptureWindow(browser,"supported");
                 foreach (var (name, command) in new[]{
                     ("home",demo),
                     ("strategy", "document.getElementById('strategy').showPicker();document.getElementById('strategy').matches(':open')"),

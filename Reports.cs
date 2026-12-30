@@ -6,7 +6,7 @@ internal sealed partial class Project
 {
     internal const int HistoryLimit = 25;
     internal const string Results = "utils/test results";
-    internal record Score(string name, double ping, int targets, int ok);
+    internal record Score(string name, double ping, int targets, int ok, int unsupported);
     internal record ReportData(int count, string date, Score[] top, string reason);
     internal IEnumerable<FileInfo> ReportFiles()
     {
@@ -44,7 +44,7 @@ internal sealed partial class Project
             if (Header("Zapret") != Version || Header("IPSet") != IpMode(Read(IPSet)))
                 return new(reports.Length, date, [], "Версия или режим IPSet изменились. Повторите стандартный тест.");
             var best = Rank(report, Strategies, Read("utils/targets.txt"), Read("utils/test zapret.ps1"));
-            return new(reports.Length, date, best, best.Length == 0 ? "Нет стратегий без ошибок. Повторите стандартный тест." : "");
+            return new(reports.Length, date, best, best.Length == 0 ? "В отчёте нет стратегий с ответами от всех целей и без ошибок в доступных проверках." : "");
         }
         return new(reports.Length, "", [], "Проведите стандартный тест, чтобы выбрать стратегию по пингу.");
     }
@@ -73,30 +73,46 @@ internal sealed partial class Project
             string name = match.Groups[1].Value;
             if (!match.Success || !strategies.Contains(name)) continue;
             var analytics = Regex.Matches(sections[1], @"(?m)^" + Regex.Escape(name) +
-                @"\.bat +: HTTP OK: +(\d+), ERR: +0, UNSUP: +0, Ping OK: +(\d+), Fail: +0 *$");
-            if (analytics.Count != 1 || !int.TryParse(analytics[0].Groups[1].Value, out int ok) || ok != required ||
-                !int.TryParse(analytics[0].Groups[2].Value, out int answered) || answered != total) continue;
+                @"\.bat +: HTTP OK: +(\d+), ERR: +0, UNSUP: +(\d+), Ping OK: +(\d+), Fail: +0 *$");
+            if (analytics.Count != 1 || !int.TryParse(analytics[0].Groups[1].Value, out int ok) ||
+                !int.TryParse(analytics[0].Groups[2].Value, out int unsupported) || unsupported > required || ok != required - unsupported ||
+                !int.TryParse(analytics[0].Groups[3].Value, out int answered) || answered != total) continue;
 
             // Каждую цель вычёркиваем один раз, чтобы повторный ответ не скрыл пропуск другой цели.
             var remaining = new Dictionary<string,bool>(expected, StringComparer.OrdinalIgnoreCase);
+            int passed = 0;
             long sum = 0;
             bool valid = true;
             foreach (string line in block.Split('\n').Skip(1))
             {
                 if (string.IsNullOrWhiteSpace(line) || line.Trim().All(c => c is '-' or '=')) continue;
-                var row = Regex.Match(line, @"^ +([\w.]+(?: [\w.]+)*) +: +(?:(HTTP:OK +TLS1\.2:OK +TLS1\.3:OK) +)?\| Ping: +(\d{1,6}) ms *$");
-                if (!row.Success || !remaining.Remove(row.Groups[1].Value, out bool pingOnly) ||
-                    row.Groups[2].Success == pingOnly)
+                var row = Regex.Match(line, @"^ +(?<name>[\w.]+(?: [\w.]+)*) +: +" +
+                    @"(?:HTTP:(?<http>OK|UNSUP) +TLS1\.2:(?<tls12>OK|UNSUP) +TLS1\.3:(?<tls13>OK|UNSUP) +)?" +
+                    @"\| Ping: +(?<ping>\d{1,6}) ms *$");
+                if (!row.Success || !remaining.Remove(row.Groups["name"].Value, out bool pingOnly) ||
+                    row.Groups["http"].Success == pingOnly)
                 {
                     valid = false;
                     break;
                 }
-                sum += int.Parse(row.Groups[3].Value);
+                if (!pingOnly)
+                {
+                    // UNSUP не является ошибкой, но хотя бы одна проверка адреса должна пройти.
+                    int successes = (row.Groups["http"].Value == "OK" ? 1 : 0) +
+                                    (row.Groups["tls12"].Value == "OK" ? 1 : 0) +
+                                    (row.Groups["tls13"].Value == "OK" ? 1 : 0);
+                    if (successes == 0) { valid = false; break; }
+                    passed += successes;
+                }
+                sum += int.Parse(row.Groups["ping"].Value);
             }
-            if (valid && remaining.Count == 0)
-                scores.Add(new(name, (double)sum / total, total, ok));
+            if (valid && remaining.Count == 0 && passed == ok)
+                scores.Add(new(name, (double)sum / total, total, ok, unsupported));
         }
-        return scores.DistinctBy(s => s.name).OrderBy(s => s.ping).ThenBy(s => s.name).Take(5)
+        // Сравниваем по пингу только стратегии с максимальным охватом проверок.
+        if (scores.Count == 0) return [];
+        int fewestSkipped = scores.Min(s => s.unsupported);
+        return scores.Where(s => s.unsupported == fewestSkipped).DistinctBy(s => s.name).OrderBy(s => s.ping).ThenBy(s => s.name).Take(5)
             .Select(s => s with { ping = Math.Round(s.ping, 2) }).ToArray();
     }
 }
