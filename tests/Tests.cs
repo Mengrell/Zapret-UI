@@ -4,6 +4,13 @@ using System.Text;
 using System.Text.Json;
 using Zapret;
 
+if (args is ["--idle-fixture"])
+{
+    File.WriteAllText(Path.Combine(AppContext.BaseDirectory,"fixture.pid"),Environment.ProcessId.ToString());
+    await Task.Delay(TimeSpan.FromSeconds(60));
+    return;
+}
+
 var root = Directory.GetCurrentDirectory();
 var fixture = Path.Combine(root, "build", "tests-" + Guid.NewGuid().ToString("N"));
 var p = new Project(fixture);
@@ -76,6 +83,13 @@ Directory.CreateDirectory(p.PathOf("utils/test.txt"));
 try { p.Apply(Package(good),good); throw new Exception("rollback missing"); }
 catch (Exception e) when(e is IOException or UnauthorizedAccessException){}
 Assert(p.Read("bin/winws2.exe")=="placeholder" && p.Version=="2.0.0" && !File.Exists(p.PathOf("lua/test.lua")),"rollback");
+var chunks = new List<int>();
+var streamData = new byte[100000];
+using(var download=new MemoryStream(streamData))
+    Assert((await Project.ReadLimited(download,streamData.Length,new InlineProgress(chunks.Add),default)).SequenceEqual(streamData)
+        && chunks.SequenceEqual(new[]{32,65,98,100}),"Flowseal progress tracks bytes");
+try {await Project.ReadLimited(new MemoryStream(streamData),99999,null,default);throw new Exception("Oversized input");}
+catch(InvalidDataException){assertions++;}
 var ok=Archive("utils/test2.txt");
 p.Apply(Package(ok),ok);
 Assert(p.Version=="2.1.0" && p.Read("bin/winws2.exe")=="updated","update");
@@ -99,16 +113,30 @@ Reject(()=>profile.TestAdapter("standard",["../foo"],id),"unsafe selection");
 string diag = profile.DiagnosticAdapter(false,false);
 Assert(diag.Contains("set \"CHOICE=N\"") && !diag.Contains("set /p \"CHOICE=Do you want"),"diagnostics prompts");
 var names = profile.Strategies.Take(8).ToArray();
+string targets = "A = \"https://example.test\"\r\nB = \"PING:127.0.0.1\"\r\n";
+profile.Write("utils/targets.txt",targets);
 var sample = "=== ZAPRET TEST REPORT ===\nZapret     : 2.0.0\nStarted    : 2026-01-01 12:00:00 +03:00\nTest type  : standard\nIPSet      : none\nTargets    : 2 per config\n";
 for (int i=0;i<names.Length;i++)
-    sample+=$"Config: {names[i]}.bat (Type: standard)\n  A : HTTP:OK | Ping: {20-i} ms\n  B : HTTP:OK | Ping: {26-i} ms\n";
+    sample+=$"Config: {names[i]}.bat (Type: standard)\n  A : HTTP:OK    TLS1.2:OK    TLS1.3:OK   | Ping: {20-i} ms\n  B :             | Ping: {26-i} ms\n";
 sample+="=== ANALYTICS ===\n";
 for (int i=0;i<names.Length;i++)
-    sample+=$"{names[i]}.bat   : HTTP OK:  2, ERR:  {(i==7?1:0)}, UNSUP:  1, Ping OK:  2, Fail:   0\n";
+    sample+=$"{names[i]}.bat   : HTTP OK:  3, ERR:  {(i==7?1:0)}, UNSUP:  0, Ping OK:  2, Fail:   0\n";
 sample+="Best strategy: general.bat\n";
-var ranked=Project.Rank(sample,names);
+var ranked=Project.Rank(sample,names,targets);
 Assert(ranked.Length==5 && ranked[0].name==names[6] && ranked[0].ping==17,"top five with no failures");
-Assert(Project.Rank(sample.Replace(" ms"," missing"),names).Length==0,"missing pings");
+Assert(Project.Rank(sample.Replace(" ms"," missing"),names,targets).Length==0,"missing pings");
+foreach (string invalid in new[] {
+    sample.Replace("B :","A :"),sample.Replace("B :","C :"),sample.Replace("TLS1.2:OK","TLS1.2:UNSUP"),
+    sample.Replace("TLS1.3:OK","TLS1.3:SSL"),sample.Replace("HTTP:OK","HTTP:ERROR"),
+    sample.Replace("TLS1.2:OK",""),sample.Replace("UNSUP:  0","UNSUP:  1"),
+    sample.Replace("Ping: ","Ping: Timeout "),sample.Replace("Ping: ","Ping: ERROR "),
+    System.Text.RegularExpressions.Regex.Replace(sample,@"(?m)^  B .*$","")
+}) Assert(Project.Rank(invalid,names,targets).Length==0,"reject incomplete or unsuccessful targets");
+string defaults = "    Add-OrSet $rawTargets \"First Target\" \"https://example.test\"\n    Add-OrSet $rawTargets \"DNS 1.1.1.1\" \"PING:1.1.1.1\"";
+Assert(Project.Rank(sample.Replace("  A :","  First Target :").Replace("  B :","  DNS 1.1.1.1 :"),names,"",defaults).Length==5,"script defaults");
+Assert(Project.Rank(sample,names[..2],targets).Length==2,"no padding");
+Assert(Project.Rank(sample,[],targets).Length==0,"no available strategies");
+Assert(Project.Rank(sample,names,targets+"C = \"PING:127.0.0.2\"").Length==0,"target count changed");
 for (int i=0;i<30;i++) profile.Write($"{Project.Results}/test_results_{new DateTime(2026,1,1).AddSeconds(i):yyyy-MM-dd_HH-mm-ss}.txt",sample);
 profile.Write(Project.Results+"/test_results_2025-01-01_11-00-00.txt","user note");
 var newest = profile.ReportFiles().Take(25).Select(f => f.Name).ToArray();
@@ -127,10 +155,24 @@ byte[] Metadata(string tag="v1.0.1", string name="Zapret-UI.exe", bool draft=fal
 var next = AppUpdates.Parse(Metadata(),"1.0.0",true);
 Assert(next is {Version:"1.0.1",Private:true,AssetId:451},"new UI release");
 Assert(AppUpdates.Parse(Metadata("v1.10.0"),"1.9.9",false)?.Version=="1.10.0","numeric version comparison");
-foreach (var data in new[]{Metadata("1.0.0"),Metadata("v0.9.9"),Metadata(draft:true),Metadata(prerelease:true)})
+foreach (var data in new[]{Metadata("v0.9.9"),Metadata(draft:true),Metadata(prerelease:true)})
     Assert(AppUpdates.Parse(data,"1.0.0",false)==null,"no UI downgrade, equal release, drafts or prereleases");
 foreach (var data in new[]{Metadata(name:"other.exe"),Metadata("latest"),Metadata(hash:"sha256:wrong"),Metadata(size:0),Metadata(size:300_000_000)})
     Reject(()=>AppUpdates.Parse(data,"1.0.0",false),"reject invalid release");
+var same = Metadata("v1.0.0", "ZapretUI.exe");
+Assert(AppUpdates.Parse(same,"1.0.0",false,new string('A',64))==null,"same release and bytes");
+Assert(AppUpdates.Parse(same,"1.0.0",false,new string('b',64))?.Version=="1.0.0","replacement build");
+Assert(AppUpdates.Parse(same,"1.0.1",false,new string('b',64))==null,"no downgrade on digest difference");
+byte[] Dual(string digest, bool reverse=false) {
+    var assets = new[] {new {name="ZapretUI.exe",id=2,state="uploaded",size=5000,digest="sha256:"+digest},
+        new {name="Zapret-UI.exe",id=3,state="uploaded",size=5000,digest="sha256:"+new string('b',64)}};
+    if(reverse) Array.Reverse(assets);
+    return JsonSerializer.SerializeToUtf8Bytes(new {tag_name="v1.0.1", draft=false, prerelease=false, assets});
+}
+foreach(bool reverse in new[]{true,false})
+    Assert(AppUpdates.Parse(Dual(new string('b',64),reverse),"1.0.0",false)?.AssetId==2,"prefer current asset");
+Reject(()=>AppUpdates.Parse(Dual(new string('c',64)),"1.0.0",false),"different transition binaries");
+Reject(()=>AppUpdates.Parse(Metadata("v1.0.0",hash:""),"1.0.0",false),"missing equal build digest");
 string exe=p.PathOf("Fake UI.exe"), staged=exe+".download", prior=exe+".previous";
 var executableBytes=File.ReadAllBytes(typeof(AppUpdates).Assembly.Location);
 var candidate=new AppRelease(AppUpdates.Current,451,executableBytes.Length,Convert.ToHexString(SHA256.HashData(executableBytes)),false);
@@ -163,11 +205,46 @@ if (args is ["--verify-release"])
     }
     finally {File.Delete(verify);}
 }
-else if (args.Length==1)
+else if (args.Length==1 && Directory.Exists(args[0]))
 {
     var migrated = new Project(Path.Combine(fixture,"migrated"));
     migrated.Prepare(args[0]);
     Console.WriteLine(JsonSerializer.Serialize(migrated.ReportSummary()));
-    Assert(migrated.ReportSummary().top.Length==5, "migrate real report");
+    var summary = migrated.ReportSummary();
+    Assert(summary.top.Length<=5 && summary.top.All(s => migrated.Strategies.Contains(s.name)) &&
+        summary.top.SequenceEqual(summary.top.OrderBy(s=>s.ping)), "imported ranking is sorted and available");
+}
+if (args is ["--strategy-fixture"])
+{
+    // Use this test runner as an inert stand-in, never launch the bundled engine.
+    string bin = p.PathOf("bin");
+    foreach (string file in new[]{"Tests.dll","Tests.deps.json","Tests.runtimeconfig.json"})
+        File.Copy(Path.Combine(AppContext.BaseDirectory,file),Path.Combine(bin,file));
+    File.Copy(Path.Combine(AppContext.BaseDirectory,"Tests.exe"),p.PathOf("bin/winws2.exe"),true);
+    p.Write("fixture.bat","@\"%~dp0bin\\winws2.exe\" --idle-fixture\r\n");
+    string pidFile = p.PathOf("bin/fixture.pid");
+    using var launch = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+        Path.Combine(Environment.SystemDirectory,"cmd.exe"),"/d /c fixture.bat") {
+        WorkingDirectory=fixture, UseShellExecute=false, CreateNoWindow=true })!;
+    for(int i=0;i<60 && !File.Exists(pidFile);i++) await Task.Delay(100);
+    int pid = int.Parse(File.ReadAllText(pidFile));
+    var active = StrategiesInSession.Find().Single(t=>t.pid==pid);
+    Assert(active.canStop && active.name=="winws2.exe","external BAT process");
+    Assert(StrategiesInSession.Blocker([active])!.Contains($"PID {pid}"),"blocker names process");
+    try { StrategiesInSession.Stop(pid,"0000000000000000-winws2.exe"); throw new Exception("Stale key accepted"); }
+    catch(InvalidOperationException) {Assert(!launch.HasExited,"stale identity rejected");}
+    try { await profile.RunTool(true,"standard",[],false,false,_=>{}); throw new Exception("test not blocked"); }
+    catch(InvalidOperationException ex) { Assert(ex.Message.Contains("PID"),"second check before launch"); }
+    using var preview = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(
+        Path.Combine(root,"build","preview","Zapret.exe"),"--strategy-check "+pid) {
+        UseShellExecute=false,CreateNoWindow=true })!;
+    await preview.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(35));
+    Assert(File.ReadAllText(Path.Combine(root,"build","preview","preview.txt")).Contains("Strategy checks passed"),"UI external process");
+    await launch.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(4));
+    Assert(StrategiesInSession.Find().All(r=>r.pid!=pid),"only selected PID stopped");
 }
 Console.WriteLine($"Passed {assertions} checks in {fixture}");
+sealed class InlineProgress(Action<int> callback) : IProgress<int>
+{
+    public void Report(int value) => callback(value);
+}

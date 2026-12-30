@@ -14,11 +14,10 @@ internal static class AppRestart
         return EventWaitHandle.TryOpenExisting(EventName(id),out var signal) ? signal : null;
     }
 
-    internal static Task Install(AppRelease release, IProgress<string> progress) =>
-        StageAndRestart(release, progress, stage => AppUpdates.Download(release,stage,
-            n => progress.Report($"Загружаем Zapret UI · {n}%")));
+    internal static Task Install(AppRelease release, IProgress<string> progress, Action<int> percent, bool recheckFlow) =>
+        StageAndRestart(release, progress, stage => AppUpdates.Download(release,stage,percent), recheckFlow);
 
-    internal static async Task StageAndRestart(AppRelease release, IProgress<string> progress, Func<string,Task> stageFile)
+    internal static async Task StageAndRestart(AppRelease release, IProgress<string> progress, Func<string,Task> stageFile, bool recheckFlow = false)
     {
         string exe = Environment.ProcessPath!;
         Guid id = Guid.NewGuid();
@@ -26,14 +25,16 @@ internal static class AppRestart
         try
         {
             await stageFile(stage);
-            progress.Report("Проверяем файл и запускаем новую версию…");
+            progress.Report("Запускаем обновлённое приложение…");
             using var signal = new EventWaitHandle(false,EventResetMode.ManualReset,EventName(id));
             await Replace(exe,stage,Backup(exe,id),release,async () =>
             {
-                using var process = Process.Start(new ProcessStartInfo(exe) {
+                var start = new ProcessStartInfo(exe) {
                     UseShellExecute=false, WorkingDirectory=Path.GetDirectoryName(exe)!,
                     ArgumentList={"--after-update",id.ToString("N")}
-                }) ?? throw new IOException("Windows не запустила новую версию.");
+                };
+                if (recheckFlow) start.Environment["ZAPRET_UI_RESUME_FLOW"] = id.ToString("N");
+                using var process = Process.Start(start) ?? throw new IOException("Windows не запустила новую версию.");
                 var deadline = Stopwatch.StartNew();
                 while (deadline.Elapsed < TimeSpan.FromSeconds(45) && !process.HasExited)
                 {
@@ -57,6 +58,9 @@ internal static class AppRestart
 
     internal static async Task Replace(string exe, string stage, string backup, AppRelease release, Func<Task> launch)
     {
+        // Windows may return the running process's old version resource for its original path.
+        // Validate metadata under the staging name, then verify the exact bytes under the lock.
+        using (var staged = File.OpenRead(stage)) AppUpdates.Validate(staged,release);
         File.Move(exe,backup);
         bool moved = false;
         try
@@ -65,7 +69,7 @@ internal static class AppRestart
             moved = true;
             // Keep the verified file read-locked through process startup.
             using var check = File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.Read);
-            AppUpdates.Validate(check,release);
+            AppUpdates.ValidateBytes(check,release);
             await launch();
         }
         catch (Exception problem)

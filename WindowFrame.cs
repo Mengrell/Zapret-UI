@@ -10,11 +10,19 @@ internal sealed partial class MainWindow
     readonly CaptionButton minimize = new(false), close = new(true);
     readonly ToolTip windowTips = new() { InitialDelay = 450, ReshowDelay = 150 };
     string coreVersion = "";
-    bool frameReady;
+    bool frameReady, dialogOpen;
+    static readonly Color DialogShade = Color.FromArgb(181,4,7,12); // dialog::backdrop
+    void SetDialogOpen(bool open)
+    {
+        if (dialogOpen == open) return;
+        dialogOpen = open;
+        Invalidate();
+    }
 
     int Px(int units) => (int)Math.Round(units * DeviceDpi / 96d);
     int TitleHeight => Px(48);
     int Grip => Px(4);
+    int CornerRadius => Px(16);
 
     void SetUpFrame()
     {
@@ -39,6 +47,7 @@ internal sealed partial class MainWindow
     {
         Padding = new Padding(Grip, TitleHeight, Grip, Grip);
         PerformLayout();
+        UpdateCorners();
         Invalidate();
     }
 
@@ -65,9 +74,19 @@ internal sealed partial class MainWindow
         var g = e.Graphics;
         using var fill = new SolidBrush(BarColor);
         using var separator = new Pen(FrameLine);
+        // Extend the sidebar colour into the resize margins. Match the breakpoints in ui/style.css.
+        int viewport = ClientSize.Width - 2*Grip;
+        int sidebar = Px(viewport <= Px(880) ? 74 : viewport <= Px(1000) ? 184 : 218);
+        g.FillRectangle(fill,0,TitleHeight,Grip+sidebar,ClientSize.Height-TitleHeight);
+        using var divider = new SolidBrush(Color.FromArgb(34,39,48));
+        g.FillRectangle(divider,Grip+sidebar-1,ClientSize.Height-Grip,1,Grip);
+        if (dialogOpen)
+        {
+            using var shade = new SolidBrush(DialogShade);
+            g.FillRectangle(shade,0,TitleHeight,ClientSize.Width,ClientSize.Height-TitleHeight);
+        }
         g.FillRectangle(fill,0,0,ClientSize.Width,TitleHeight);
         g.DrawLine(separator,0,TitleHeight-1,ClientSize.Width,TitleHeight-1);
-        g.DrawRectangle(separator,0,0,ClientSize.Width-1,ClientSize.Height-1);
         if (Icon != null) g.DrawIcon(Icon,new Rectangle(Px(19),Px(12),Px(24),Px(24)));
         const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
@@ -100,20 +119,47 @@ internal sealed partial class MainWindow
     protected override void OnHandleCreated(EventArgs e)
     {
         base.OnHandleCreated(e);
-        if (!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)) return;
-        int round = 2;
-        DwmSetWindowAttribute(Handle,33,ref round,sizeof(int));
+        if (OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
+        {
+            const int borderColor = 34; // DWMWA_BORDER_COLOR
+            int none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+            DwmSetWindowAttribute(Handle,borderColor,ref none,sizeof(int));
+        }
+        UpdateCorners();
+    }
+
+    protected override void OnSizeChanged(EventArgs e)
+    {
+        base.OnSizeChanged(e);
+        UpdateCorners();
+    }
+
+    void UpdateCorners()
+    {
+        if (!frameReady || !IsHandleCreated || WindowState != FormWindowState.Normal ||
+            ClientSize.Width <= 2*CornerRadius || ClientSize.Height <= 2*CornerRadius) return;
+        using var shape = new GraphicsPath();
+        // AddRoundedRectangle expects the dimensions of the full ellipse.
+        int diameter = 2*CornerRadius;
+        shape.AddRoundedRectangle(ClientRectangle,new Size(diameter,diameter));
+        Region = new Region(shape);
     }
 
     int FrameHit(Point p)
     {
-        if (!ClientRectangle.Contains(p)) return 0;
+        if (!ClientRectangle.Contains(p) || Region?.IsVisible(p) == false) return 0;
         bool left=p.X<Grip, right=p.X>=ClientSize.Width-Grip;
         bool top=p.Y<Grip, bottom=p.Y>=ClientSize.Height-Grip;
-        if (top) return left ? 13 : right ? 14 : 12;
-        if (bottom) return left ? 16 : right ? 17 : 15;
-        if (left) return 10;
-        if (right) return 11;
+        // The extreme corner pixels have been clipped. Widen the diagonal grips along both edges.
+        if (top || bottom || left || right)
+        {
+            int reach = CornerRadius + Grip;
+            if (p.X < reach && p.Y < reach) return 13;
+            if (p.X >= ClientSize.Width-reach && p.Y < reach) return 14;
+            if (p.X < reach && p.Y >= ClientSize.Height-reach) return 16;
+            if (p.X >= ClientSize.Width-reach && p.Y >= ClientSize.Height-reach) return 17;
+            return top ? 12 : bottom ? 15 : left ? 10 : 11;
+        }
         if (minimize.Bounds.Contains(p) || close.Bounds.Contains(p)) return 1;
         return p.Y < TitleHeight ? HtCaption : 1;
     }

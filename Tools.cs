@@ -64,9 +64,12 @@ internal sealed partial class Project
     internal async Task<string> RunTool(bool tests, string kind, string[] selected, bool conflicts, bool cache, Action<string> progress)
     {
         if (root.IndexOfAny(['!', '%']) >= 0) throw new InvalidDataException("Путь к профилю содержит ! или %.");
+        if (tests && StrategiesInSession.Blocker(StrategiesInSession.Find()) is { } warning)
+            throw new InvalidOperationException(warning);
         if (tests && Service("zapret") != "absent")
             throw new InvalidOperationException("Штатный тест требует удалить службу Zapret. Остановки службы недостаточно.");
-        if (tests && Running("winws2")) throw new InvalidOperationException("Перед тестом закройте запущенные стратегии.");
+        if (tests && (Running("winws2") || Running("winws")))
+            throw new InvalidOperationException("Перед тестом закройте стратегии Zapret в других сеансах.");
         var token = Guid.NewGuid().ToString("N");
         var stem = "service-ui-" + token;
         var log = PathOf(stem + ".log");

@@ -1,4 +1,4 @@
-param([switch]$Offline, [switch]$Test, [switch]$Preview)
+param([switch]$Offline, [switch]$Test, [switch]$Preview, [switch]$Transition)
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 try {
@@ -22,7 +22,16 @@ try {
     if ($Preview) { Get-FileHash -LiteralPath 'build\preview\Zapret.exe' }
     else {
         New-Item -ItemType Directory -Path dist -Force | Out-Null
-        Copy-Item -LiteralPath 'build\publish\Zapret.exe' -Destination 'dist\Zapret-UI.exe' -Force
-        Get-FileHash -LiteralPath 'dist\Zapret-UI.exe'
+        Copy-Item -LiteralPath 'build\publish\Zapret.exe' -Destination 'dist\ZapretUI.exe' -Force
+        Get-FileHash -LiteralPath 'dist\ZapretUI.exe'
+        if ($Transition) {
+            New-Item -ItemType Directory -Path build\transition -Force | Out-Null
+            foreach ($name in 'ZapretUI.exe','Zapret-UI.exe') {
+                Copy-Item -LiteralPath 'dist\ZapretUI.exe' -Destination (Join-Path 'build\transition' $name) -Force
+            }
+            if ((Get-FileHash 'build\transition\ZapretUI.exe').Hash -ne (Get-FileHash 'build\transition\Zapret-UI.exe').Hash) {
+                throw 'Transition files do not match'
+            }
+        }
     }
 } finally { Pop-Location }
