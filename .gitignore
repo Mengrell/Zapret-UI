@@ -1,0 +1,10 @@
+bin/
+obj/
+obj-dev/
+payload/
+dist/
+build/
+*.user
+*.log
+.vs/
+.idea/
