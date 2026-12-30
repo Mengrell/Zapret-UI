@@ -7,6 +7,9 @@ internal sealed partial class Project
     internal static readonly Release Bundled = new("2.0.0", "",
         "D684DD566FF286A4C4FC5615E06455058859F01E98142E2853468A9509AC3D70", 1795254);
     internal static string DataDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ZapretDesktop");
+    internal bool IsDesktop => string.Equals(root,DataDir,StringComparison.OrdinalIgnoreCase);
+    internal string LocalDir => IsDesktop
+        ? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ZapretDesktop") : root;
     internal static byte[] ResourceBytes(string name)
     {
         using var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(name)

@@ -1,13 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
+    <Product>Zapret UI</Product>
     <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../Project.cs;../Commands.cs;../Updates.cs;../Reports.cs;../Profile.cs;../Tools.cs;Tests.cs" />
+    <Compile Include="../AppUpdates.cs;../AppRestart.cs;../Project.cs;../Commands.cs;../Updates.cs;../Reports.cs;../Profile.cs;../Tools.cs;Tests.cs" />
     <EmbeddedResource Include="../payload/flowseal.zip" LogicalName="Flowseal.zip" />
     <EmbeddedResource Include="../Flowseal-LICENSE.txt;../ThirdPartyNotices.txt" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>

@@ -17,6 +17,7 @@ internal sealed partial class Project(string root)
     internal static string VersionOf(string script) =>
         Regex.Match(script, @"(?im)^set ""?LOCAL_VERSION=([^""\r\n]+)").Groups[1].Value.Trim();
     internal string Version => VersionOf(Read("service.bat"));
+    internal const string DisableAppChecks = ".ui-checks-disabled";
     internal bool Auto => File.Exists(PathOf(Automatic));
     internal string[] Strategies => Directory.GetFiles(root, "*.bat")
         .Select(f => Path.GetFileNameWithoutExtension(f))
@@ -76,12 +77,14 @@ internal sealed partial class Project(string root)
         string list = Read(IPSet);
         return new
         {
+            appVersion = AppUpdates.Current, autoApp = !File.Exists(PathOf(DisableAppChecks)),
             version = Version, auto = Auto, strategies = Strategies, game, tcp, udp, modes,
             youtube = modes.Contains(yt) ? yt : "disabled", ip = IpMode(list), count = list.Count(c => c == '\n') + (list.Length > 0 && !list.EndsWith('\n') ? 1 : 0),
             files, discord = Current("DISCORD"), games = Current("GAME"), lists = UserLists,
             status = Service("zapret"), driver = Service("WinDivert"), process = Running("winws2"),
             hasDriver = File.Exists(PathOf("bin/WinDivert64.sys")), hasEngine = File.Exists(PathOf("bin/winws2.exe")),
-            installed = Installed, reports = ReportSummary()
+            hasLeftovers = Running("winws") || Service("WinDivert14") != "absent",
+            installed = Installed, reports = ReportSummary(), reportLimit = HistoryLimit
         };
     }
 

@@ -15,20 +15,35 @@ internal static partial class Program
         ApplicationConfiguration.Initialize();
         var project = new Project(Project.DataDir);
         SelectTestProfile(ref project);
-        string instance = project.PathOf("") == Path.Combine(Project.DataDir, "") ? "Zapret.UI" : "Zapret.UI.Preview";
-        using var mutex = new Mutex(true, @"Local\" + instance, out bool first);
-        if (!first) { MessageBox.Show("Окно Zapret уже открыто.", "Zapret"); return; }
+        string instance = project.IsDesktop ? "Zapret.UI" : "Zapret.UI.Preview";
+        using var mutex = new Mutex(false, @"Local\" + instance);
+        using var signal = AppRestart.OpenSignal(args);
+        bool ownsMutex = false;
+        bool Acquire(int wait)
+        {
+            try { ownsMutex = mutex.WaitOne(wait); }
+            catch (AbandonedMutexException) { ownsMutex = true; }
+            return ownsMutex;
+        }
+        void Ready()
+        {
+            signal!.Set();
+            if (!Acquire(15000)) throw new IOException("Не удалось завершить перезапуск Zapret UI.");
+            AppRestart.SaveBackup(args[1],project.LocalDir);
+        }
+        if (signal == null && !Acquire(0)) { MessageBox.Show("Окно Zapret уже открыто.", "Zapret"); return; }
         try
         {
             project.Prepare(AppContext.BaseDirectory);
             if (args is ["--prepare"]) return;
-            Application.Run(new MainWindow(project));
+            Application.Run(new MainWindow(project, signal == null ? null : Ready));
         }
         catch (Exception ex)
         {
             Environment.ExitCode = 1;
-            MessageBox.Show(ex.Message, "Zapret");
+            if (signal == null) MessageBox.Show(ex.Message, "Zapret");
         }
+        finally { if (ownsMutex) mutex.ReleaseMutex(); }
     }
 }
 
@@ -38,18 +53,23 @@ internal sealed partial class MainWindow : Form
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(14, 17, 22) };
     bool busy;
     Release? available;
+    AppRelease? appAvailable;
+    Action? completeUpdate;
 
     [DllImport("dwmapi.dll")]
     static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int length);
-    internal MainWindow(Project project)
+    internal MainWindow(Project project, Action? completeUpdate)
     {
         this.project = project;
+        this.completeUpdate = completeUpdate;
+        if (completeUpdate != null) { Opacity = 0; ShowInTaskbar = false; }
         Text = "Zapret UI";
         Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
         BackColor = web.DefaultBackgroundColor;
+        SetUpFrame();
         StartPosition = FormStartPosition.CenterScreen;
         var area = Screen.PrimaryScreen!.WorkingArea;
-        ClientSize = new Size(Math.Min(1120 * DeviceDpi / 96, area.Width - 40), Math.Min(748 * DeviceDpi / 96, area.Height - 72));
+        ClientSize = new Size(Math.Min(1120 * DeviceDpi / 96, area.Width - 40), Math.Min(Px(748)+TitleHeight+Grip, area.Height - Px(24)));
         MinimumSize = new Size(Math.Min(area.Width, 820 * DeviceDpi / 96), Math.Min(area.Height, 570 * DeviceDpi / 96));
         Controls.Add(web);
         int dark = 1;
@@ -74,7 +94,7 @@ internal sealed partial class MainWindow : Form
     {
         try
         {
-            string data = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "ZapretDesktop", "WebView2");
+            string data = Path.Combine(project.LocalDir, "WebView2");
             var env = await CoreWebView2Environment.CreateAsync(null, data);
             await web.EnsureCoreWebView2Async(env);
             var core = web.CoreWebView2;
@@ -90,7 +110,7 @@ internal sealed partial class MainWindow : Form
         }
         catch (Exception ex)
         {
-            MessageBox.Show("Не удалось запустить интерфейс. Проверьте Microsoft Edge WebView2 Runtime.\n" + ex.Message, Text);
+            if (completeUpdate == null) MessageBox.Show("Не удалось запустить интерфейс. Проверьте Microsoft Edge WebView2 Runtime.\n" + ex.Message, Text);
             Close();
         }
     }
@@ -112,6 +132,21 @@ internal sealed partial class MainWindow : Form
             string Get(string key) => data.GetProperty(key).GetString() ?? "";
             string cmd = Get("cmd");
             if (cmd == "open") { project.Open(Get("target")); Send(new { id }); return; }
+            if (cmd == "uiReady" && completeUpdate != null)
+            {
+                completeUpdate();
+                completeUpdate = null;
+                if (project.IsDesktop) { ShowInTaskbar = true; Opacity = 1; }
+                Send(new { id });
+                return;
+            }
+            if (cmd == "checkApp")
+            {
+                appAvailable = null;
+                appAvailable = await AppUpdates.Check();
+                Send(new { id, version = appAvailable?.Version });
+                return;
+            }
             if (cmd == "check")
             {
                 available = await project.Check();
@@ -125,6 +160,19 @@ internal sealed partial class MainWindow : Form
             switch (cmd)
             {
                 case "state": break;
+                case "autoApp":
+                    if (data.GetProperty("enabled").GetBoolean()) File.Delete(project.PathOf(Project.DisableAppChecks));
+                    else project.Write(Project.DisableAppChecks, "disabled");
+                    break;
+                case "updateApp":
+                    var appRelease = appAvailable;
+                    if (appRelease == null || appRelease.Version != Get("version") || appRelease != await AppUpdates.Check())
+                        throw new InvalidOperationException("Релиз Zapret UI изменился. Повторите проверку.");
+                    var progress = new Progress<string>(text => Send(new { id, progress = text }));
+                    await Task.Run(() => AppRestart.Install(appRelease,progress));
+                    busy = false;
+                    Close();
+                    return;
                 case "auto":
                     if (data.GetProperty("enabled").GetBoolean()) project.Write(Project.Automatic, "ENABLED\r\n");
                     else File.Delete(project.PathOf(Project.Automatic));
@@ -157,7 +205,8 @@ internal sealed partial class MainWindow : Form
                 default: throw new InvalidOperationException("Неизвестная команда.");
             }
             var state = await Task.Run(project.Snapshot);
-            Send(new { id, state, message, output });
+            SetCoreVersion(project.Version);
+            Send(new { id, state, message, output, afterUpdate = completeUpdate != null });
         }
         catch (Exception ex)
         {
