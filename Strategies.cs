@@ -27,7 +27,7 @@ internal static class StrategiesInSession
         using var self = Process.GetCurrentProcess();
         return self.SessionId;
     }
-    // A name alone is enough to warn before a test, never enough to stop a process.
+    // Совпадения имени достаточно для предупреждения. Перед остановкой дополнительно проверяем путь и время запуска.
     static string Identity(SafeProcessHandle handle, string expectedName)
     {
         int length = 32768;
@@ -53,7 +53,7 @@ internal static class StrategiesInSession
         {
             try
             {
-                if (process.SessionId != session || session == 0) continue; // Services run in session zero.
+                if (process.SessionId != session || session == 0) continue; // Службы Windows работают в нулевом сеансе.
                 using var handle = OpenProcess(Query,false,process.Id);
                 string key = Identity(handle,name+".exe");
                 found.Add(new(process.Id,name+".exe",key,key.Length>0));
@@ -69,7 +69,7 @@ internal static class StrategiesInSession
     internal static void Stop(int pid, string key)
     {
         if (pid <= 0 || key.Length == 0) throw new InvalidOperationException("Не удалось подтвердить процесс.");
-        // Hold one handle through the identity check and termination, including after UAC.
+        // Проверяем и завершаем процесс через один дескриптор, даже после повышения прав. Windows может выдать тот же PID другому процессу.
         using var handle = OpenProcess(Query|Terminate|Synchronize,false,pid);
         if (handle.IsInvalid) throw new Win32Exception(Marshal.GetLastWin32Error());
         using var process = Process.GetProcessById(pid);

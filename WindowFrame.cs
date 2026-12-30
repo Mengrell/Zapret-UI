@@ -4,14 +4,14 @@ namespace Zapret;
 
 internal sealed partial class MainWindow
 {
-    // Keep window actions outside the WebView, including while it shows a modal dialog.
+    // Кнопки окна остаются доступными даже при открытом диалоге в WebView2.
     static readonly Color BarColor = Color.FromArgb(18, 22, 28);
     static readonly Color FrameLine = Color.FromArgb(38, 45, 54);
     readonly CaptionButton minimize = new(false), close = new(true);
     readonly ToolTip windowTips = new() { InitialDelay = 450, ReshowDelay = 150 };
     string coreVersion = "";
     bool frameReady, dialogOpen;
-    static readonly Color DialogShade = Color.FromArgb(181,4,7,12); // dialog::backdrop
+    static readonly Color DialogShade = Color.FromArgb(181,4,7,12); // Цвет и прозрачность должны совпадать с dialog::backdrop в ui/style.css.
     void SetDialogOpen(bool open)
     {
         if (dialogOpen == open) return;
@@ -74,7 +74,7 @@ internal sealed partial class MainWindow
         var g = e.Graphics;
         using var fill = new SolidBrush(BarColor);
         using var separator = new Pen(FrameLine);
-        // Extend the sidebar colour into the resize margins. Match the breakpoints in ui/style.css.
+        // Продлеваем фон боковой панели до края окна. Ширину сверяем с медиазапросами в ui/style.css.
         int viewport = ClientSize.Width - 2*Grip;
         int sidebar = Px(viewport <= Px(880) ? 74 : viewport <= Px(1000) ? 184 : 218);
         g.FillRectangle(fill,0,TitleHeight,Grip+sidebar,ClientSize.Height-TitleHeight);
@@ -110,8 +110,8 @@ internal sealed partial class MainWindow
         get
         {
             var cp=base.CreateParams;
-            cp.Style |= 0x00020000; // WS_MINIMIZEBOX for restoration via the taskbar
-            cp.Style &= ~0x00010000; // WS_MAXIMIZEBOX
+            cp.Style |= 0x00020000; // WS_MINIMIZEBOX позволяет восстановить окно с панели задач.
+            cp.Style &= ~0x00010000; // Отключаем разворачивание окна (WS_MAXIMIZEBOX).
             return cp;
         }
     }
@@ -121,8 +121,8 @@ internal sealed partial class MainWindow
         base.OnHandleCreated(e);
         if (OperatingSystem.IsWindowsVersionAtLeast(10,0,22000))
         {
-            const int borderColor = 34; // DWMWA_BORDER_COLOR
-            int none = unchecked((int)0xFFFFFFFE); // DWMWA_COLOR_NONE
+            const int borderColor = 34; // Цвет системной рамки (DWMWA_BORDER_COLOR).
+            int none = unchecked((int)0xFFFFFFFE); // Скрываем системную рамку (DWMWA_COLOR_NONE).
             DwmSetWindowAttribute(Handle,borderColor,ref none,sizeof(int));
         }
         UpdateCorners();
@@ -139,7 +139,7 @@ internal sealed partial class MainWindow
         if (!frameReady || !IsHandleCreated || WindowState != FormWindowState.Normal ||
             ClientSize.Width <= 2*CornerRadius || ClientSize.Height <= 2*CornerRadius) return;
         using var shape = new GraphicsPath();
-        // AddRoundedRectangle expects the dimensions of the full ellipse.
+        // Размер дуги в AddRoundedRectangle задаётся диаметром эллипса.
         int diameter = 2*CornerRadius;
         shape.AddRoundedRectangle(ClientRectangle,new Size(diameter,diameter));
         Region = new Region(shape);
@@ -150,7 +150,7 @@ internal sealed partial class MainWindow
         if (!ClientRectangle.Contains(p) || Region?.IsVisible(p) == false) return 0;
         bool left=p.X<Grip, right=p.X>=ClientSize.Width-Grip;
         bool top=p.Y<Grip, bottom=p.Y>=ClientSize.Height-Grip;
-        // The extreme corner pixels have been clipped. Widen the diagonal grips along both edges.
+        // После скругления самый угол недоступен для мыши. Расширяем зону захвата вдоль обоих краёв.
         if (top || bottom || left || right)
         {
             int reach = CornerRadius + Grip;

@@ -148,7 +148,7 @@ profile.Write(Project.Results+"/test_results_2026-02-01_11-00-00.txt",sample.Rep
 profile.TrimReports();
 Assert(profile.ReportFiles().Count()==25 && !File.Exists(profile.PathOf(Project.Results+"/"+newest[^1])), "drop oldest after test 26");
 Assert(profile.ReportSummary().top.Length==5,"skip DPI report");
-// Self-update fixtures do not touch the running executable or the real profile.
+// Обновление проверяем на копиях файлов в отдельном профиле. Запущенный EXE не заменяем.
 byte[] Metadata(string tag="v1.0.1", string name="Zapret-UI.exe", bool draft=false, bool prerelease=false,
     string? hash=null, long size=2000) => JsonSerializer.SerializeToUtf8Bytes(
     new { tag_name=tag, draft, prerelease, assets=new[]{ new { name, id=451, state="uploaded", size, digest=hash??"sha256:"+new string('a',64) } } });
@@ -216,7 +216,7 @@ else if (args.Length==1 && Directory.Exists(args[0]))
 }
 if (args is ["--strategy-fixture"])
 {
-    // Use this test runner as an inert stand-in, never launch the bundled engine.
+    // Вместо сетевого ядра запускаем копию тестовой программы в режиме ожидания.
     string bin = p.PathOf("bin");
     foreach (string file in new[]{"Tests.dll","Tests.deps.json","Tests.runtimeconfig.json"})
         File.Copy(Path.Combine(AppContext.BaseDirectory,file),Path.Combine(bin,file));

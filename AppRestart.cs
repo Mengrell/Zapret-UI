@@ -2,8 +2,8 @@ using System.Diagnostics;
 
 namespace Zapret;
 
-// Windows permits renaming a running single-file app, but not overwriting it.
-// Keep the original process alive until its replacement can render the UI.
+// Windows разрешает переименовать запущенный EXE, но не перезаписать его.
+// Старый процесс ждёт, пока новое окно подтвердит готовность интерфейса.
 internal static class AppRestart
 {
     static string EventName(Guid id) => @"Local\Zapret.UI.Ready." + id.ToString("N");
@@ -58,8 +58,8 @@ internal static class AppRestart
 
     internal static async Task Replace(string exe, string stage, string backup, AppRelease release, Func<Task> launch)
     {
-        // Windows may return the running process's old version resource for its original path.
-        // Validate metadata under the staging name, then verify the exact bytes under the lock.
+        // По исходному пути Windows может вернуть версию ещё работающего EXE.
+        // Поэтому версию проверяем до замены, а после неё повторно сверяем хеш под блокировкой.
         using (var staged = File.OpenRead(stage)) AppUpdates.Validate(staged,release);
         File.Move(exe,backup);
         bool moved = false;
@@ -67,7 +67,7 @@ internal static class AppRestart
         {
             File.Move(stage,exe);
             moved = true;
-            // Keep the verified file read-locked through process startup.
+            // До запуска новой копии оставляем файл открытым только для чтения.
             using var check = File.Open(exe,FileMode.Open,FileAccess.Read,FileShare.Read);
             AppUpdates.ValidateBytes(check,release);
             await launch();
@@ -96,7 +96,7 @@ internal static class AppRestart
             Directory.CreateDirectory(dir);
             File.Move(source,Path.Combine(dir,"Zapret-UI.previous.bak"),true);
         }
-        catch (IOException) { } // Leave the previous EXE alongside the new one if it is still locked.
+        catch (IOException) { } // Если файл занят, резервная копия останется рядом с новым EXE.
         catch (UnauthorizedAccessException) { }
     }
 }

@@ -32,8 +32,8 @@ internal sealed partial class MainWindow
         }
         foreach (var button in new[]{minimize,close})
             button.DrawToBitmap(frame,button.Bounds);
-        // The WebView edge can contain a scrollbar. Check each sizing strip against
-        // its own expected panel colour, including the CSS backdrop blend.
+        // У края WebView2 может появиться полоса прокрутки.
+        // Поэтому сверяем цвет зоны захвата с фоном панели с учётом затемнения под диалогом.
         bool dimmed = await browser.ExecuteScriptAsync("modal.open")=="true";
         bool Matches(Color sample, Color panel)
         {

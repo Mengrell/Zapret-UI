@@ -2,7 +2,7 @@ namespace Zapret;
 
 internal sealed partial class MainWindow
 {
-    // Editors can replace a file atomically, write in several steps or save identical bytes.
+    // Редактор может записать файл в несколько приёмов или заменить его целиком. После паузы сверяем хеши.
     readonly Dictionary<string,string> listHashes = new(StringComparer.OrdinalIgnoreCase);
     void WatchLists()
     {

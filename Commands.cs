@@ -6,8 +6,8 @@ namespace Zapret;
 
 internal sealed partial class Project
 {
-    // Reuse the upstream implementation and keep all of its interactive diagnostics.
-    // The one-shot copy lives next to service.bat because it resolves resources via %~dp0.
+    // Используем штатные команды и диагностику из service.bat.
+    // Временную копию создаём рядом с оригиналом, чтобы %~dp0 указывал на ту же папку.
     internal string Adapter(string action, string strategy)
     {
         string label = action switch

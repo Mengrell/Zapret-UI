@@ -36,7 +36,7 @@ internal sealed partial class Project
         TrimReports();
     }
 
-    // Only migrate settings and test reports. Never copy launchers or executables.
+    // Переносим только настройки и отчёты. Скрипты запуска и исполняемые файлы берём из архива.
     void ImportPreferences(Project old)
     {
         if (old.Version != Version) return;

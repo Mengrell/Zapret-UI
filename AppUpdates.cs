@@ -37,7 +37,7 @@ internal static class AppUpdates
         var installed = Version.Parse(local);
         if (version < installed) return null;
 
-        // During the filename transition both assets must be the same binary.
+        // Если релиз содержит EXE под старым и новым именами, их содержимое должно совпадать.
         AppRelease? selected = null;
         if (!data.TryGetProperty("assets", out var assets) || assets.ValueKind != JsonValueKind.Array)
             throw new InvalidDataException("В релизе отсутствуют файлы Zapret UI.");
@@ -74,8 +74,8 @@ internal static class AppUpdates
         }
         catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
         {
-            // The public API returns 404 for a private repo. Delegate private access to
-            // an existing GitHub CLI login. No credentials enter the WebView or the EXE.
+            // Для закрытого репозитория GitHub может вернуть 404 даже при наличии релиза.
+            // В этом случае повторяем запрос через GitHub CLI с уже выполненным входом.
             viaCli = true;
             buffer.SetLength(0);
             await Fetch("latest", true, buffer, 2_000_000, null, timeout.Token);
@@ -144,7 +144,7 @@ internal static class AppUpdates
             await Fetch("assets/" + release.AssetId, release.Private, output, release.Size, progress, timeout.Token);
             output.Flush(true);
         }
-        // Windows version resources must be read after closing the writable handle.
+        // Версию файла в Windows читаем после закрытия потока записи.
         using var input = File.OpenRead(stage);
         Validate(input, release);
     }

@@ -33,6 +33,7 @@ internal static partial class Program
         }
         void Ready()
         {
+            // Сначала сообщаем о готовности окна. Только после этого прежний процесс освободит мьютекс.
             signal!.Set();
             if (!Acquire(15000)) throw new IOException("Не удалось завершить перезапуск Zapret UI.");
             AppRestart.SaveBackup(args[1],project.LocalDir);
@@ -113,6 +114,7 @@ internal sealed partial class MainWindow : Form
             core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase) && e.Uri != "about:blank";
             core.WebMessageReceived += MessageReceived;
             WatchLists();
+            // Метки в шаблоне HTML заменяем встроенными стилями и скриптом, чтобы распространять один EXE.
             core.NavigateToString(Resource("index.html").Replace("/*STYLE*/", Resource("style.css")).Replace("/*SCRIPT*/", Resource("app.js")));
         }
         catch (Exception ex)

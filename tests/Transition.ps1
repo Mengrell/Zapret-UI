@@ -1,4 +1,4 @@
-# Run the actual WebView update buttons against local release fixtures, with no network or service changes.
+# Проверяем кнопки обновления в WebView2 на локальных релизах без сетевых запросов и изменений служб.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
 $work = Join-Path $PSScriptRoot ('obj\transition-' + [Guid]::NewGuid().ToString('N'))
@@ -17,7 +17,7 @@ foreach ($src in $old,$current) {
     New-Item -ItemType Directory -Path "$src\payload" | Out-Null
     Copy-Item -LiteralPath "$root\payload\flowseal.zip" -Destination "$src\payload"
     Copy-Item -LiteralPath "$PSScriptRoot\Transition.cs" -Destination "$src\tests\Preview.cs" -Force
-    # Substitute only transport in disposable sources, keeping the respective release parsers and installers.
+    # Во временных копиях заменяем только загрузку данных. Каждая версия сама разбирает релиз и устанавливает обновление.
     $app = [IO.File]::ReadAllText("$src\AppUpdates.cs")
     $i=$app.IndexOf('        string accept = endpoint')
     $j=$app.IndexOf('    internal static async Task Download(')

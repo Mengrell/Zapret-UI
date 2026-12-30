@@ -54,7 +54,7 @@ internal sealed partial class Project(string root)
                 if (item[0] == "tcp") tcp = Ports(item[1]);
                 if (item[0] == "udp") udp = Ports(item[1]);
             }
-            catch (InvalidDataException) { } // Same defaults as service.bat
+            catch (InvalidDataException) { } // Оставляем те же значения по умолчанию, что и в service.bat.
         }
         return (mode, tcp, udp);
     }

@@ -375,7 +375,7 @@ async function action(key){
       <label class="check"><input type="checkbox" id="cache">Закрыть Discord и очистить его кэш</label>`,
         'Запустить',()=>perform(key,{conflicts:$('conflicts').checked,cache:$('cache').checked}));break;
     case 'tests':{
-      // Re-read the process list every time, including after the user closes a BAT window.
+      // Перед каждым тестом запрашиваем список процессов заново. Пользователь мог уже закрыть окно BAT-файла.
       waiting=true;
       try{accept(await call('state'))}finally{waiting=false}
       const blocked=state.external?.[0];

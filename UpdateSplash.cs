@@ -102,6 +102,7 @@ internal sealed partial class MainWindow
     void FinishSplash(UpdateSplash splash)
     {
         splash.Dispose();
+        // При успешном обновлении приложения главное окно уже закрыто. В остальных случаях возвращаем его.
         if (!IsDisposed && !Disposing) { Show(); Activate(); }
     }
 }

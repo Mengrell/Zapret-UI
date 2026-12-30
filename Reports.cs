@@ -55,13 +55,13 @@ internal sealed partial class Project
         if (sections.Length != 2 || !int.TryParse(Regex.Match(sections[0],
             @"(?m)^Targets *: (\d+) per config").Groups[1].Value, out int total) || total < 1) return [];
 
-        // Match Flowseal's target list. A PING-only target has no HTTP/TLS tokens.
+        // Для целей с префиксом PING: скрипт Flowseal не выполняет проверки HTTP и TLS.
         var expected = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
         foreach (Match target in Regex.Matches(targets, @"(?m)^[ \t]*(\w+)[ \t]*=[ \t]*""(.+)""[ \t]*\r?$"))
             expected[target.Groups[1].Value] = target.Groups[2].Value.StartsWith("PING:",StringComparison.OrdinalIgnoreCase);
         if (expected.Count == 0)
         {
-            // With no target file, the bundled script falls back to named targets with spaces.
+            // Если файл целей пуст или отсутствует, берём стандартные цели из скрипта. В их именах бывают пробелы.
             foreach (Match target in Regex.Matches(script, @"(?m)^ +Add-OrSet \$rawTargets +""([^""]+)"" +""([^""]+)"""))
                 expected[target.Groups[1].Value] = target.Groups[2].Value.StartsWith("PING:",StringComparison.OrdinalIgnoreCase);
         }
@@ -77,6 +77,7 @@ internal sealed partial class Project
             if (analytics.Count != 1 || !int.TryParse(analytics[0].Groups[1].Value, out int ok) || ok != required ||
                 !int.TryParse(analytics[0].Groups[2].Value, out int answered) || answered != total) continue;
 
+            // Каждую цель вычёркиваем один раз, чтобы повторный ответ не скрыл пропуск другой цели.
             var remaining = new Dictionary<string,bool>(expected, StringComparer.OrdinalIgnoreCase);
             long sum = 0;
             bool valid = true;

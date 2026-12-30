@@ -44,7 +44,7 @@ internal sealed partial class Project
             "param([string]$message = '')\n    return");
         if (!source.Contains("param([string]$message = '')\n    return"))
             throw new InvalidDataException("Неподдерживаемая версия тестов.");
-        // Keep the original measurement and reporting code. Only adapt prompts, window handling and progress.
+        // Меняем только ввод ответов, показ окон и вывод прогресса. Измерения и отчёты оставляем скрипту Flowseal.
         source = source.Replace("-WindowStyle Minimized", "-WindowStyle Hidden")
             .Replace("$configNum++", "$configNum++\n    [IO.File]::WriteAllText((Join-Path $rootDir 'service-ui-" + token +
                 ".log'), \"[$configNum/$($batFiles.Count)] $($file.BaseName)\")");

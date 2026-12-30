@@ -53,7 +53,7 @@ internal sealed partial class Project
             var match = Regex.Match(version, @"\A[vV]?(\d+\.\d+\.\d+(?:\.\d+)?)([a-zA-Z]?)\z");
             if (!match.Success || !System.Version.TryParse(match.Groups[1].Value, out var parsed))
                 throw new InvalidDataException("Не удалось сравнить версии. Проверьте релизы на GitHub.");
-            // Flowseal also publishes stable lettered fixes, e.g. 1.9.9d.
+            // В стабильных версиях Flowseal встречаются буквенные суффиксы, например 1.9.9d.
             return (parsed, match.Groups[2].Value.ToLowerInvariant().FirstOrDefault());
         }
         if (Number(tag).CompareTo(Number(local)) <= 0) return null;
@@ -110,7 +110,7 @@ internal sealed partial class Project
             Game, Youtube, IPSet, Backup, "bin/ACTIVE_GAME_UDP.bin", "bin/ACTIVE_DISCORD_UDP.bin", "utils/targets.txt"
         };
         foreach (var name in UserLists) keep.Add("lists/" + name);
-        if (!fresh) entries.Remove(Automatic); // its absence is a user preference, too
+        if (!fresh) entries.Remove(Automatic); // Отсутствие файла означает, что пользователь отключил автопроверку.
         foreach (var file in keep) if (File.Exists(PathOf(file))) entries.Remove(file);
         foreach (string folder in new[] { "bin", "lua", "utils", "lists", ".zapret-backups" })
         {
@@ -131,6 +131,7 @@ internal sealed partial class Project
                 Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
                 File.Copy(source, copy);
             }
+            // Версию читаем из service.bat, поэтому обновляем его последним.
             foreach (var (file, content) in entries.OrderBy(pair => pair.Key == "service.bat"))
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(PathOf(file))!);

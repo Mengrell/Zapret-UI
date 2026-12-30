@@ -1,4 +1,4 @@
-// Compiled only by Transition.ps1 into disposable copies of both application versions.
+// Сценарий Transition.ps1 включает этот файл только во временные сборки обеих версий приложения.
 using System.Text.Json;
 using System.Security.Cryptography;
 namespace Zapret;
