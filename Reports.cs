@@ -43,30 +43,59 @@ internal sealed partial class Project
             string date = Header("Started").Split(" +")[0];
             if (Header("Zapret") != Version || Header("IPSet") != IpMode(Read(IPSet)))
                 return new(reports.Length, date, [], "Версия или режим IPSet изменились. Повторите стандартный тест.");
-            var best = Rank(report, Strategies);
+            var best = Rank(report, Strategies, Read("utils/targets.txt"), Read("utils/test zapret.ps1"));
             return new(reports.Length, date, best, best.Length == 0 ? "Нет стратегий без ошибок. Повторите стандартный тест." : "");
         }
         return new(reports.Length, "", [], "Проведите стандартный тест, чтобы выбрать стратегию по пингу.");
     }
-    internal static Score[] Rank(string report, string[] strategies)
+    internal static Score[] Rank(string report, string[] strategies, string targets, string script = "")
     {
         var scores = new List<Score>();
         var sections = report.ReplaceLineEndings("\n").Split("=== ANALYTICS ===");
-        if (sections.Length != 2) return [];
-        if (!int.TryParse(Regex.Match(sections[0], @"(?m)^Targets *: (\d+) per config").Groups[1].Value, out int total) || total == 0) return [];
+        if (sections.Length != 2 || !int.TryParse(Regex.Match(sections[0],
+            @"(?m)^Targets *: (\d+) per config").Groups[1].Value, out int total) || total < 1) return [];
+
+        // Match Flowseal's target list. A PING-only target has no HTTP/TLS tokens.
+        var expected = new Dictionary<string,bool>(StringComparer.OrdinalIgnoreCase);
+        foreach (Match target in Regex.Matches(targets, @"(?m)^[ \t]*(\w+)[ \t]*=[ \t]*""(.+)""[ \t]*\r?$"))
+            expected[target.Groups[1].Value] = target.Groups[2].Value.StartsWith("PING:",StringComparison.OrdinalIgnoreCase);
+        if (expected.Count == 0)
+        {
+            // With no target file, the bundled script falls back to named targets with spaces.
+            foreach (Match target in Regex.Matches(script, @"(?m)^ +Add-OrSet \$rawTargets +""([^""]+)"" +""([^""]+)"""))
+                expected[target.Groups[1].Value] = target.Groups[2].Value.StartsWith("PING:",StringComparison.OrdinalIgnoreCase);
+        }
+        if (expected.Count != total) return [];
+        int required = expected.Values.Count(pingOnly => !pingOnly) * 3;
         foreach (var block in Regex.Split(sections[0], @"(?m)^Config: ").Skip(1))
         {
             var match = Regex.Match(block, @"^(.+)\.bat \(Type: standard\)\n");
             string name = match.Groups[1].Value;
             if (!match.Success || !strategies.Contains(name)) continue;
-            var analytics = Regex.Match(sections[1], @"(?m)^" + Regex.Escape(name) +
-                @"\.bat +: HTTP OK: +(\d+), ERR: +0, UNSUP: +\d+, Ping OK: +(\d+), Fail: +0 *$");
-            if (!analytics.Success || !int.TryParse(analytics.Groups[1].Value, out int ok) || ok <= 0 ||
-                !int.TryParse(analytics.Groups[2].Value, out int answered) || answered != total) continue;
-            var pings = Regex.Matches(block, @"(?m)\| Ping: +(\d{1,6}) ms *$").Select(m => int.Parse(m.Groups[1].Value)).ToArray();
-            if (pings.Length == total && !block.Contains(":ERROR") && !block.Contains(":FAIL"))
-                scores.Add(new(name, Math.Round(pings.Average(), 2), total, ok));
+            var analytics = Regex.Matches(sections[1], @"(?m)^" + Regex.Escape(name) +
+                @"\.bat +: HTTP OK: +(\d+), ERR: +0, UNSUP: +0, Ping OK: +(\d+), Fail: +0 *$");
+            if (analytics.Count != 1 || !int.TryParse(analytics[0].Groups[1].Value, out int ok) || ok != required ||
+                !int.TryParse(analytics[0].Groups[2].Value, out int answered) || answered != total) continue;
+
+            var remaining = new Dictionary<string,bool>(expected, StringComparer.OrdinalIgnoreCase);
+            long sum = 0;
+            bool valid = true;
+            foreach (string line in block.Split('\n').Skip(1))
+            {
+                if (string.IsNullOrWhiteSpace(line) || line.Trim().All(c => c is '-' or '=')) continue;
+                var row = Regex.Match(line, @"^ +([\w.]+(?: [\w.]+)*) +: +(?:(HTTP:OK +TLS1\.2:OK +TLS1\.3:OK) +)?\| Ping: +(\d{1,6}) ms *$");
+                if (!row.Success || !remaining.Remove(row.Groups[1].Value, out bool pingOnly) ||
+                    row.Groups[2].Success == pingOnly)
+                {
+                    valid = false;
+                    break;
+                }
+                sum += int.Parse(row.Groups[3].Value);
+            }
+            if (valid && remaining.Count == 0)
+                scores.Add(new(name, (double)sum / total, total, ok));
         }
-        return scores.OrderBy(s => s.ping).ThenByDescending(s => s.ok).ThenBy(s => s.name).Take(5).ToArray();
+        return scores.DistinctBy(s => s.name).OrderBy(s => s.ping).ThenBy(s => s.name).Take(5)
+            .Select(s => s with { ping = Math.Round(s.ping, 2) }).ToArray();
     }
 }

@@ -59,6 +59,12 @@ internal sealed partial class Project(string root)
         return (mode, tcp, udp);
     }
 
+    internal string ListDigest(string list)
+    {
+        string path = PathOf("lists/" + list);
+        return File.Exists(path) ? AppUpdates.FileDigest(path) : "";
+    }
+
     internal object Snapshot()
     {
         if (Version == "" || !Directory.Exists(PathOf("bin")) || !Directory.Exists(PathOf("lists")) || !Directory.Exists(PathOf("utils")))
@@ -81,6 +87,7 @@ internal sealed partial class Project(string root)
             version = Version, auto = Auto, strategies = Strategies, game, tcp, udp, modes,
             youtube = modes.Contains(yt) ? yt : "disabled", ip = IpMode(list), count = list.Count(c => c == '\n') + (list.Length > 0 && !list.EndsWith('\n') ? 1 : 0),
             files, discord = Current("DISCORD"), games = Current("GAME"), lists = UserLists,
+            external = StrategiesInSession.Find(), ipHash = ListDigest("ipset-all.txt"),
             status = Service("zapret"), driver = Service("WinDivert"), process = Running("winws2"),
             hasDriver = File.Exists(PathOf("bin/WinDivert64.sys")), hasEngine = File.Exists(PathOf("bin/winws2.exe")),
             hasLeftovers = Running("winws") || Service("WinDivert14") != "absent",

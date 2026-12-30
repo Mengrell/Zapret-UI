@@ -12,6 +12,12 @@ internal static partial class Program
     [STAThread]
     static void Main(string[] args)
     {
+        if (args is ["--stop-strategy",var number,var key] && int.TryParse(number,out int pid))
+        {
+            try { StrategiesInSession.Stop(pid,key); }
+            catch { Environment.ExitCode = 1; }
+            return;
+        }
         ApplicationConfiguration.Initialize();
         var project = new Project(Project.DataDir);
         SelectTestProfile(ref project);
@@ -106,6 +112,7 @@ internal sealed partial class MainWindow : Form
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase) && e.Uri != "about:blank";
             core.WebMessageReceived += MessageReceived;
+            WatchLists();
             core.NavigateToString(Resource("index.html").Replace("/*STYLE*/", Resource("style.css")).Replace("/*SCRIPT*/", Resource("app.js")));
         }
         catch (Exception ex)
@@ -120,6 +127,7 @@ internal sealed partial class MainWindow : Form
         if (args.Source != "about:blank") return;
         int id = 0;
         bool locked = false;
+        UpdateSplash? splash = null;
         void Send(object result)
         {
             if (!IsDisposed && !web.IsDisposed) web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(result));
@@ -131,7 +139,20 @@ internal sealed partial class MainWindow : Form
             id = data.GetProperty("id").GetInt32();
             string Get(string key) => data.GetProperty(key).GetString() ?? "";
             string cmd = Get("cmd");
-            if (cmd == "open") { project.Open(Get("target")); Send(new { id }); return; }
+            if (cmd == "dialog")
+            {
+                SetDialogOpen(data.GetProperty("open").GetBoolean());
+                return;
+            }
+            if (cmd == "open")
+            {
+                string target = Get("target");
+                bool init = Project.UserLists.Contains(target) && !File.Exists(project.PathOf("lists/" + target));
+                project.Open(target);
+                if (init) RememberList(target);
+                Send(new { id });
+                return;
+            }
             if (cmd == "uiReady" && completeUpdate != null)
             {
                 completeUpdate();
@@ -149,6 +170,7 @@ internal sealed partial class MainWindow : Form
             }
             if (cmd == "check")
             {
+                available = null;
                 available = await project.Check();
                 Send(new { id, version = available?.Version });
                 return;
@@ -165,11 +187,13 @@ internal sealed partial class MainWindow : Form
                     else project.Write(Project.DisableAppChecks, "disabled");
                     break;
                 case "updateApp":
+                    splash = StartSplash(true);
                     var appRelease = appAvailable;
                     if (appRelease == null || appRelease.Version != Get("version") || appRelease != await AppUpdates.Check())
                         throw new InvalidOperationException("Релиз Zapret UI изменился. Повторите проверку.");
-                    var progress = new Progress<string>(text => Send(new { id, progress = text }));
-                    await Task.Run(() => AppRestart.Install(appRelease,progress));
+                    var progress = new Progress<string>(splash.SetStage);
+                    IProgress<int> percent = new Progress<int>(splash.UpdatePercent);
+                    await Task.Run(() => AppRestart.Install(appRelease,progress,percent.Report,available != null));
                     busy = false;
                     Close();
                     return;
@@ -186,6 +210,10 @@ internal sealed partial class MainWindow : Form
                 case "install": await project.Run(cmd, Get("strategy")); break;
                 case "remove": case "start": case "stop":
                     await project.Run(cmd); break;
+                case "stopExternal":
+                    await StrategiesInSession.StopConfirmed(data.GetProperty("pid").GetInt32(),Get("key"));
+                    message = "Внешняя стратегия остановлена.";
+                    break;
                 case "tests":
                     output = await project.RunTool(true, Get("kind"), data.GetProperty("selected").Deserialize<string[]>() ?? [],
                         false, false, progress => Send(new { id, progress }));
@@ -195,10 +223,13 @@ internal sealed partial class MainWindow : Form
                         data.GetProperty("cache").GetBoolean(), _ => {});
                     break;
                 case "update":
+                    splash = StartSplash(false);
                     var release = available;
                     if (release == null || release.Version != Get("version") || release != await project.Check())
                         throw new InvalidOperationException("Данные релиза изменились. Повторите проверку.");
-                    await Task.Run(() => project.Update(release));
+                    var downloaded = new Progress<int>(splash.UpdatePercent);
+                    var stage = new Progress<string>(splash.SetStage);
+                    await Task.Run(() => project.Update(release,downloaded,stage));
                     available = null;
                     message = "Zapret обновлён. Если служба установлена, переустановите её с выбранной стратегией.";
                     break;
@@ -206,7 +237,9 @@ internal sealed partial class MainWindow : Form
             }
             var state = await Task.Run(project.Snapshot);
             SetCoreVersion(project.Version);
-            Send(new { id, state, message, output, afterUpdate = completeUpdate != null });
+            bool resumeFlow = completeUpdate != null &&
+                Environment.GetEnvironmentVariable("ZAPRET_UI_RESUME_FLOW") == Environment.GetCommandLineArgs().Last();
+            Send(new { id, state, message, output, resumeFlow, afterUpdate = completeUpdate != null });
         }
         catch (Exception ex)
         {
@@ -219,6 +252,10 @@ internal sealed partial class MainWindow : Form
             };
             Send(new { id, error });
         }
-        finally { if (locked) busy = false; }
+        finally
+        {
+            if (locked) busy = false;
+            if (splash != null) FinishSplash(splash);
+        }
     }
 }

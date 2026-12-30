@@ -180,3 +180,11 @@ input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;flex-shri
 .app-updates #appUpdate{border-bottom:1px solid var(--line)}
 .app-updates+.card .heading,.app-updates .heading{padding-bottom:6px}
 .app-updates+.card .row,.app-updates .row{min-height:64px;padding-block:12px}
+
+#offers{display:contents}
+.release{background:linear-gradient(112deg,#152b2a,#171e26 72%);border-color:#2b4946}
+.release .row,.external .row{border:0;gap:15px;padding-block:17px}
+.release .desc p,.external .desc p{margin-top:5px;line-height:1.45}
+.release button,.external button{margin-left:auto;flex-shrink:0}
+.external .danger{color:#ffabb0}
+#toast{pointer-events:none}

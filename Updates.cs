@@ -16,7 +16,7 @@ internal sealed partial class Project
     const string Repo = "Flowseal/zapret-discord-youtube";
     const string Raw = "https://raw.githubusercontent.com/" + Repo + "/refs/heads/main/.service/";
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
-    static async Task<byte[]> Download(string url, int limit)
+    static async Task<byte[]> Download(string url, int limit, IProgress<int>? progress = null)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd("Zapret-Desktop/1.0");
@@ -24,8 +24,23 @@ internal sealed partial class Project
         using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
         response.EnsureSuccessStatusCode();
         if (response.RequestMessage?.RequestUri?.Scheme != "https") throw new InvalidDataException("Требуется HTTPS.");
-        await response.Content.LoadIntoBufferAsync(limit, timeout.Token);
-        return await response.Content.ReadAsByteArrayAsync(timeout.Token);
+        using var input = await response.Content.ReadAsStreamAsync(timeout.Token);
+        return await ReadLimited(input,limit,progress,timeout.Token);
+    }
+
+    internal static async Task<byte[]> ReadLimited(Stream input,int limit,IProgress<int>? progress,CancellationToken ct)
+    {
+        using var output = new MemoryStream();
+        byte[] buffer = new byte[32768];
+        int n, last=-1;
+        while ((n = await input.ReadAsync(buffer,ct)) > 0)
+        {
+            if (output.Length+n>limit) throw new InvalidDataException("Размер файла превышает ожидаемый.");
+            output.Write(buffer,0,n);
+            int value=(int)(output.Length*100/limit);
+            if(value!=last) progress?.Report(last=value);
+        }
+        return output.ToArray();
     }
     internal static Release? ParseRelease(string local, byte[] json)
     {
@@ -56,10 +71,11 @@ internal sealed partial class Project
         throw new InvalidDataException($"Доступна версия {tag}, но не найден официальный ZIP с SHA-256. Откройте релизы на GitHub.");
     }
     internal async Task<Release?> Check() => ParseRelease(Version, await Download($"https://api.github.com/repos/{Repo}/releases/latest", 2_000_000));
-    internal async Task Update(Release release)
+    internal async Task Update(Release release, IProgress<int> progress, IProgress<string> stage)
     {
         RequireStopped();
-        byte[] zip = await Download(release.Url, (int)release.Size);
+        byte[] zip = await Download(release.Url, (int)release.Size,progress);
+        stage.Report("Проверяем и устанавливаем файлы…");
         RequireStopped();
         Apply(release, zip);
     }
