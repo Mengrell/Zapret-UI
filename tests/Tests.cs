@@ -109,14 +109,61 @@ sample+="Best strategy: general.bat\n";
 var ranked=Project.Rank(sample,names);
 Assert(ranked.Length==5 && ranked[0].name==names[6] && ranked[0].ping==17,"top five with no failures");
 Assert(Project.Rank(sample.Replace(" ms"," missing"),names).Length==0,"missing pings");
-for (int i=0;i<105;i++) profile.Write($"{Project.Results}/test_results_{new DateTime(2026,1,1).AddSeconds(i):yyyy-MM-dd_HH-mm-ss}.txt",sample);
+for (int i=0;i<30;i++) profile.Write($"{Project.Results}/test_results_{new DateTime(2026,1,1).AddSeconds(i):yyyy-MM-dd_HH-mm-ss}.txt",sample);
 profile.Write(Project.Results+"/test_results_2025-01-01_11-00-00.txt","user note");
-profile.TrimReports();
-Assert(profile.ReportFiles().Count()==100 && File.Exists(profile.PathOf(Project.Results+"/test_results_2025-01-01_11-00-00.txt")),"retain 100 and skip unrelated files");
+var newest = profile.ReportFiles().Take(25).Select(f => f.Name).ToArray();
+profile.Prepare();
+Assert(newest.Length == 25 && profile.ReportFiles().Select(f => f.Name).SequenceEqual(newest), "keep newest 25 on startup");
+Assert(profile.Read(Project.Results+"/test_results_2025-01-01_11-00-00.txt") == "user note", "skip unrelated files");
 Assert(profile.ReportSummary().top.Length==5,"report summary");
 profile.Write(Project.Results+"/test_results_2026-02-01_11-00-00.txt",sample.Replace("Test type  : standard","Test type  : dpi"));
+profile.TrimReports();
+Assert(profile.ReportFiles().Count()==25 && !File.Exists(profile.PathOf(Project.Results+"/"+newest[^1])), "drop oldest after test 26");
 Assert(profile.ReportSummary().top.Length==5,"skip DPI report");
-if (args.Length==1)
+// Self-update fixtures do not touch the running executable or the real profile.
+byte[] Metadata(string tag="v1.0.1", string name="Zapret-UI.exe", bool draft=false, bool prerelease=false,
+    string? hash=null, long size=2000) => JsonSerializer.SerializeToUtf8Bytes(
+    new { tag_name=tag, draft, prerelease, assets=new[]{ new { name, id=451, state="uploaded", size, digest=hash??"sha256:"+new string('a',64) } } });
+var next = AppUpdates.Parse(Metadata(),"1.0.0",true);
+Assert(next is {Version:"1.0.1",Private:true,AssetId:451},"new UI release");
+Assert(AppUpdates.Parse(Metadata("v1.10.0"),"1.9.9",false)?.Version=="1.10.0","numeric version comparison");
+foreach (var data in new[]{Metadata("1.0.0"),Metadata("v0.9.9"),Metadata(draft:true),Metadata(prerelease:true)})
+    Assert(AppUpdates.Parse(data,"1.0.0",false)==null,"no UI downgrade, equal release, drafts or prereleases");
+foreach (var data in new[]{Metadata(name:"other.exe"),Metadata("latest"),Metadata(hash:"sha256:wrong"),Metadata(size:0),Metadata(size:300_000_000)})
+    Reject(()=>AppUpdates.Parse(data,"1.0.0",false),"reject invalid release");
+string exe=p.PathOf("Fake UI.exe"), staged=exe+".download", prior=exe+".previous";
+var executableBytes=File.ReadAllBytes(typeof(AppUpdates).Assembly.Location);
+var candidate=new AppRelease(AppUpdates.Current,451,executableBytes.Length,Convert.ToHexString(SHA256.HashData(executableBytes)),false);
+File.WriteAllText(exe,"old version");
+File.WriteAllBytes(staged,executableBytes);
+using(var file=File.OpenRead(staged))
+{
+    AppUpdates.Validate(file,candidate);
+    Reject(()=>AppUpdates.Validate(file,candidate with {Digest=new string('a',64)}),"reject wrong SHA-256");
+    Reject(()=>AppUpdates.Validate(file,candidate with {Size=candidate.Size+1}),"reject truncated file");
+    Reject(()=>AppUpdates.Validate(file,candidate with {Version="10.0.0"}),"reject version mismatch");
+}
+try
+{
+    await AppRestart.Replace(exe,staged,prior,candidate,()=>throw new IOException("test launch error"));
+    throw new Exception("rollback missing");
+}
+catch(IOException) { Assert(File.ReadAllText(exe)=="old version" && !File.Exists(prior),"restore EXE on failed launch"); }
+await AppRestart.Replace(exe,staged,prior,candidate,()=>Task.CompletedTask);
+Assert(File.ReadAllText(prior)=="old version" && File.ReadAllBytes(exe).SequenceEqual(executableBytes),"replace and keep backup");
+if (args is ["--verify-release"])
+{
+    var remote = await AppUpdates.Check("0.0.0") ?? throw new Exception("No stable release");
+    string verify=p.PathOf("release.download");
+    try
+    {
+        await AppUpdates.Download(remote,verify,null);
+        Assert(File.Exists(verify),"real release verified");
+        Console.WriteLine($"Verified GitHub UI {remote.Version}, {remote.Size} bytes. CLI: {remote.Private}");
+    }
+    finally {File.Delete(verify);}
+}
+else if (args.Length==1)
 {
     var migrated = new Project(Path.Combine(fixture,"migrated"));
     migrated.Prepare(args[0]);

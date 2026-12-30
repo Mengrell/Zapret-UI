@@ -4,7 +4,7 @@ namespace Zapret;
 
 internal sealed partial class Project
 {
-    internal const int HistoryLimit = 100;
+    internal const int HistoryLimit = 25;
     internal const string Results = "utils/test results";
     internal record Score(string name, double ping, int targets, int ok);
     internal record ReportData(int count, string date, Score[] top, string reason);

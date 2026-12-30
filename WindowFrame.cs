@@ -1,0 +1,176 @@
+using System.Drawing.Drawing2D;
+
+namespace Zapret;
+
+internal sealed partial class MainWindow
+{
+    // Keep window actions outside the WebView, including while it shows a modal dialog.
+    static readonly Color BarColor = Color.FromArgb(18, 22, 28);
+    static readonly Color FrameLine = Color.FromArgb(38, 45, 54);
+    readonly CaptionButton minimize = new(false), close = new(true);
+    readonly ToolTip windowTips = new() { InitialDelay = 450, ReshowDelay = 150 };
+    string coreVersion = "";
+    bool frameReady;
+
+    int Px(int units) => (int)Math.Round(units * DeviceDpi / 96d);
+    int TitleHeight => Px(48);
+    int Grip => Px(4);
+
+    void SetUpFrame()
+    {
+        FormBorderStyle = FormBorderStyle.None;
+        MaximizeBox = false;
+        MinimizeBox = true;
+        DoubleBuffered = true;
+        ResizeRedraw = true;
+        minimize.Click += (_, _) => WindowState = FormWindowState.Minimized;
+        close.Click += (_, _) => Close();
+        windowTips.SetToolTip(minimize, "Свернуть");
+        windowTips.SetToolTip(close, "Закрыть (Alt+F4)");
+        Disposed += (_, _) => windowTips.Dispose();
+        Controls.AddRange([minimize, close]);
+        frameReady = true;
+        ScaleFrame();
+        DpiChanged += (_, _) => ScaleFrame();
+        SetCoreVersion(project.Version);
+    }
+
+    void ScaleFrame()
+    {
+        Padding = new Padding(Grip, TitleHeight, Grip, Grip);
+        PerformLayout();
+        Invalidate();
+    }
+
+    void SetCoreVersion(string version)
+    {
+        if (coreVersion == version) return;
+        coreVersion = version;
+        Invalidate(new Rectangle(0,0,Width,TitleHeight));
+    }
+
+    protected override void OnLayout(LayoutEventArgs e)
+    {
+        base.OnLayout(e);
+        if (!frameReady || WindowState == FormWindowState.Minimized) return;
+        int right = ClientSize.Width - Px(10);
+        close.SetBounds(right-Px(40),Px(8),Px(40),Px(32));
+        minimize.SetBounds(right-Px(82),Px(8),Px(40),Px(32));
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (!frameReady || ClientSize.Width < 2 || ClientSize.Height < 2) return;
+        var g = e.Graphics;
+        using var fill = new SolidBrush(BarColor);
+        using var separator = new Pen(FrameLine);
+        g.FillRectangle(fill,0,0,ClientSize.Width,TitleHeight);
+        g.DrawLine(separator,0,TitleHeight-1,ClientSize.Width,TitleHeight-1);
+        g.DrawRectangle(separator,0,0,ClientSize.Width-1,ClientSize.Height-1);
+        if (Icon != null) g.DrawIcon(Icon,new Rectangle(Px(19),Px(12),Px(24),Px(24)));
+        const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
+            TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
+        using var nameFont = new Font("Segoe UI",Px(15),FontStyle.Bold,GraphicsUnit.Pixel);
+        using var versionFont = new Font("Segoe UI",Px(12),FontStyle.Regular,GraphicsUnit.Pixel);
+        int start = Px(53);
+        int labelWidth = TextRenderer.MeasureText(g,Text,nameFont,new Size(Px(300),TitleHeight),
+            flags & ~TextFormatFlags.EndEllipsis).Width + Px(2);
+        TextRenderer.DrawText(g,Text,nameFont,new Rectangle(start,0,labelWidth,TitleHeight),
+            Color.FromArgb(240,245,249),flags);
+        if (coreVersion.Length == 0) return;
+        int split = start + labelWidth + Px(13);
+        g.DrawLine(separator,split,Px(15),split,Px(33));
+        TextRenderer.DrawText(g,"Ядро v" + coreVersion,versionFont,
+            new Rectangle(split+Px(14),0,Px(180),TitleHeight),Color.FromArgb(157,175,192),flags);
+    }
+
+    const int HtCaption = 2;
+    protected override CreateParams CreateParams
+    {
+        get
+        {
+            var cp=base.CreateParams;
+            cp.Style |= 0x00020000; // WS_MINIMIZEBOX for restoration via the taskbar
+            cp.Style &= ~0x00010000; // WS_MAXIMIZEBOX
+            return cp;
+        }
+    }
+
+    protected override void OnHandleCreated(EventArgs e)
+    {
+        base.OnHandleCreated(e);
+        if (!OperatingSystem.IsWindowsVersionAtLeast(10,0,22000)) return;
+        int round = 2;
+        DwmSetWindowAttribute(Handle,33,ref round,sizeof(int));
+    }
+
+    int FrameHit(Point p)
+    {
+        if (!ClientRectangle.Contains(p)) return 0;
+        bool left=p.X<Grip, right=p.X>=ClientSize.Width-Grip;
+        bool top=p.Y<Grip, bottom=p.Y>=ClientSize.Height-Grip;
+        if (top) return left ? 13 : right ? 14 : 12;
+        if (bottom) return left ? 16 : right ? 17 : 15;
+        if (left) return 10;
+        if (right) return 11;
+        if (minimize.Bounds.Contains(p) || close.Bounds.Contains(p)) return 1;
+        return p.Y < TitleHeight ? HtCaption : 1;
+    }
+
+    protected override void WndProc(ref Message m)
+    {
+        const int WmNcHitTest=0x84, WmNcLeftDoubleClick=0xA3, WmSysCommand=0x112, ScMaximize=0xF030;
+        if (m.Msg == WmNcHitTest && frameReady && WindowState == FormWindowState.Normal)
+        {
+            var pt = PointToClient(new Point(unchecked((int)m.LParam)));
+            m.Result = FrameHit(pt);
+            return;
+        }
+        if ((m.Msg == WmNcLeftDoubleClick && m.WParam == HtCaption) ||
+            (m.Msg == WmSysCommand && ((long)m.WParam & 0xFFF0) == ScMaximize))
+        {
+            m.Result = 0;
+            return;
+        }
+        base.WndProc(ref m);
+    }
+
+    sealed class CaptionButton : Button
+    {
+        readonly bool isClose;
+        bool hover;
+        internal CaptionButton(bool isClose)
+        {
+            this.isClose = isClose;
+            AccessibleName = isClose ? "Закрыть" : "Свернуть";
+            AccessibleRole = AccessibleRole.PushButton;
+            BackColor = BarColor;
+            FlatStyle = FlatStyle.Flat;
+            FlatAppearance.BorderSize = 0;
+            DoubleBuffered = true;
+        }
+        protected override void OnMouseEnter(EventArgs e) { base.OnMouseEnter(e); hover = true; Invalidate(); }
+        protected override void OnMouseLeave(EventArgs e) { base.OnMouseLeave(e); hover = false; Invalidate(); }
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.Clear(BackColor);
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            float scale=DeviceDpi / 96f;
+            if (hover || (Focused && ShowFocusCues))
+            {
+                using var bg = new SolidBrush(isClose ? Color.FromArgb(197,57,74) : Color.FromArgb(44,55,66));
+                g.FillRoundedRectangle(bg,new RectangleF(0,0,Width,Height),new SizeF(7*scale,7*scale));
+            }
+            using var pen = new Pen(hover ? Color.White : Color.FromArgb(191,203,216),1.5f*scale);
+            float x=Width/2f, y=Height/2f, r=5*scale;
+            if (isClose)
+            {
+                g.DrawLine(pen,x-r,y-r,x+r,y+r);
+                g.DrawLine(pen,x-r,y+r,x+r,y-r);
+            }
+            else g.DrawLine(pen,x-r-scale,y,x+r+scale,y);
+        }
+    }
+}
