@@ -90,7 +90,7 @@ internal sealed partial class Project
         {
             "folder" => root, "results" => PathOf("utils/test results"),
             "releases" => "https://github.com/Flowseal/zapret-discord-youtube/releases",
-            "repo" => "https://github.com/Mengrell/zapret-ui",
+            "repo" => "https://github.com/Mengrell/Zapret-UI",
             "ui-releases" => $"https://github.com/{AppUpdates.Repo}/releases",
             "backups" => PathOf(".zapret-backups"),
             _ => throw new InvalidDataException()

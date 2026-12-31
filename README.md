@@ -6,9 +6,9 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/Mengrell/zapret-ui/releases/latest/download/ZapretUI.exe"><strong>Скачать для Windows 10 и 11 x64</strong></a>
-  · <a href="https://github.com/Mengrell/zapret-ui/releases/tag/v1.0.2">Что нового в 1.0.2</a>
-  · <a href="https://github.com/Mengrell/zapret-ui/releases">Все релизы</a>
+  <a href="https://github.com/Mengrell/Zapret-UI/releases/latest/download/ZapretUI.exe"><strong>Скачать для Windows 10 и 11 x64</strong></a>
+  · <a href="https://github.com/Mengrell/Zapret-UI/releases/tag/v1.0.2">Что нового в 1.0.2</a>
+  · <a href="https://github.com/Mengrell/Zapret-UI/releases">Все релизы</a>
 </p>
 
 **Zapret UI** позволяет проверить стратегии, выбрать подходящую по пингу, управлять службой и устанавливать обновления из одного окна. В этом репозитории разрабатывается независимая графическая оболочка. Стратегии, скрипты, сетевые компоненты и тесты поставляются в [официальной сборке Flowseal](https://github.com/Flowseal/zapret-discord-youtube/releases/tag/2.0.0).
@@ -16,7 +16,7 @@
 **Переход с 1.0.1.** В разделе «Обновления» нажмите «Проверить» в блоке «Приложение» и подтвердите установку. С версии 1.0.2 доступные обновления отображаются в этом же разделе. При запуске приложения о них сообщает подсветка в боковом меню.
 
 > [!IMPORTANT]
-> **Переход с 1.0.0.** Закройте старое окно, [скачайте ZapretUI.exe](https://github.com/Mengrell/zapret-ui/releases/latest/download/ZapretUI.exe) и запустите его вручную. Версия 1.0.0 ищет файл по прежнему имени, поэтому этот шаг нужен один раз. Настройки и отчёты сохранятся. Если пользуетесь ярлыком, укажите в нём путь к новому файлу.
+> **Переход с 1.0.0.** Закройте старое окно, [скачайте ZapretUI.exe](https://github.com/Mengrell/Zapret-UI/releases/latest/download/ZapretUI.exe) и запустите его вручную. Версия 1.0.0 ищет файл по прежнему имени, поэтому этот шаг нужен один раз. Настройки и отчёты сохранятся. Если пользуетесь ярлыком, укажите в нём путь к новому файлу.
 
 ![Обзор Zapret UI с управлением службой и рейтингом стратегий](overview.png)
 
@@ -26,8 +26,8 @@
 
 | Система | Файл версии 1.0.2 | Статус |
 | --- | --- | --- |
-| Windows 10 и 11 x64 | [ZapretUI.exe](https://github.com/Mengrell/zapret-ui/releases/download/v1.0.2/ZapretUI.exe) | Основная сборка. Проверена на Windows 10 x64 |
-| Windows 7 SP1 x64 | [ZapretUI-Win7.exe](https://github.com/Mengrell/zapret-ui/releases/download/v1.0.2/ZapretUI-Win7.exe) | Экспериментальная сборка. Запуск на Windows 7 не проверен |
+| Windows 10 и 11 x64 | [ZapretUI.exe](https://github.com/Mengrell/Zapret-UI/releases/download/v1.0.2/ZapretUI.exe) | Основная сборка. Проверена на Windows 10 x64 |
+| Windows 7 SP1 x64 | [ZapretUI-Win7.exe](https://github.com/Mengrell/Zapret-UI/releases/download/v1.0.2/ZapretUI-Win7.exe) | Экспериментальная сборка. Запуск на Windows 7 не проверен |
 
 Выберите один файл для своей системы. Обе сборки используют общий профиль настроек, каждая получает обновления только для своей платформы.
 
@@ -36,7 +36,7 @@
 
 ## Первый запуск
 
-1. Сохраните [ZapretUI.exe](https://github.com/Mengrell/zapret-ui/releases/latest/download/ZapretUI.exe) в папке, где у вас есть права на запись. Для работы нужен Microsoft Edge WebView2 Runtime. Git, Node.js и отдельная установка .NET не требуются.
+1. Сохраните [ZapretUI.exe](https://github.com/Mengrell/Zapret-UI/releases/latest/download/ZapretUI.exe) в папке, где у вас есть права на запись. Для работы нужен Microsoft Edge WebView2 Runtime. Git, Node.js и отдельная установка .NET не требуются.
 2. Запустите приложение. Оно распакует встроенный архив Flowseal 2.0.0 в `%APPDATA%\ZapretDesktop`. Для распаковки интернет не нужен. Кнопка **Локальная папка** открывает этот каталог.
 3. Откройте **Инструменты → Тестирование стратегий**. Выберите **HTTP и пинг**, отметьте нужные стратегии и нажмите **Начать тест**.
 4. В **Обзоре** выберите стратегию и нажмите **Установить службу**. Подтвердите запрос Windows. Служба запускается вместе с системой и продолжает работать после закрытия окна.

@@ -11,7 +11,7 @@ internal sealed record AppRelease(string Version, long AssetId, long Size, strin
 
 internal static class AppUpdates
 {
-    internal const string Repo = "Mengrell/zapret-ui";
+    internal const string Repo = "Mengrell/Zapret-UI";
     const string Releases = "repos/" + Repo + "/releases/";
 #if NET6_0
     internal const string AssetName = "ZapretUI-Win7.exe";

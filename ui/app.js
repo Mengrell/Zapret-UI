@@ -274,7 +274,7 @@ function offerApp(){
   if(modal.open||waiting){pendingApp=true;return}
   pendingApp=false;
   confirmAction('Обновить Zapret UI?',
-    `Установлена версия ${state.appVersion}. ${appOfferLabel()} доступна для установки.\n\nСкачать EXE из Mengrell/zapret-ui и перезапустить приложение? Служба, настройки и отчёты сохранятся.`,
+    `Установлена версия ${state.appVersion}. ${appOfferLabel()} доступна для установки.\n\nСкачать EXE из Mengrell/Zapret-UI и перезапустить приложение? Служба, настройки и отчёты сохранятся.`,
     'Обновить и перезапустить','updateApp',{version:appVersionAvailable},false,'Позже');
 }
 async function checkApp(auto=false){
