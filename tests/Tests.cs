@@ -51,6 +51,10 @@ foreach (var strategy in p.Strategies)
     Assert(script.Contains($"set \"selectedFile={strategy}.bat\"") && !script.Contains("set /p \"choice=Select option"),"one-shot adapter");
 }
 Reject(()=>p.Adapter("install","../outside"),"unknown strategy");
+Assert(p.OwnDriver(@"\??\"+p.PathOf("bin/WinDivert64.sys")), "own WinDivert NT path");
+Assert(p.OwnDriver(p.PathOf("bin/WinDivert64.sys")), "own WinDivert path");
+Assert(!p.OwnDriver(null) && !p.OwnDriver("WinDivert64.sys"), "unconfirmed driver");
+Assert(!p.OwnDriver(p.PathOf("other/WinDivert64.sys")), "foreign driver");
 Assert(p.Adapter("remove","").Contains("goto service_remove"), "remove");
 Assert(p.Adapter("diagnostics","").Contains("goto service_diagnostics"), "diagnostics");
 foreach (string input in new[]{"","0","65536","4-3","01","1&2","1,,2","1,","0-45","-80","1-2-3"})

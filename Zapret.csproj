@@ -15,8 +15,9 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
     <AssemblyName>Zapret</AssemblyName>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Product>Zapret UI</Product>
+    <ApplicationManifest Condition="'$(Preview)' != 'true'">app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj-dev/**;obj/**;tests/**</DefaultItemExcludes>
   </PropertyGroup>

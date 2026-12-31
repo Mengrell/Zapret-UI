@@ -31,7 +31,16 @@ try {
     else {
         New-Item -ItemType Directory -Path dist -Force | Out-Null
         Copy-Item -LiteralPath 'build\publish\Zapret.exe' -Destination 'dist\ZapretUI.exe' -Force
-        Get-FileHash -LiteralPath 'dist\ZapretUI.exe'
+        $built = Get-FileHash -LiteralPath 'dist\ZapretUI.exe'
+        # Синхронизируем ранее выданную копию, если она ещё используется.
+        $overview = 'dist\overview\ZapretUI.exe'
+        if (Test-Path -LiteralPath $overview -PathType Leaf) {
+            Copy-Item -LiteralPath 'dist\ZapretUI.exe' -Destination $overview -Force
+            if ((Get-FileHash -LiteralPath $overview).Hash -ne $built.Hash) {
+                throw 'Копия в dist\overview не совпадает с основной сборкой.'
+            }
+        }
+        $built
         if ($Transition) {
             New-Item -ItemType Directory -Path build\transition -Force | Out-Null
             foreach ($name in 'ZapretUI.exe','Zapret-UI.exe') {

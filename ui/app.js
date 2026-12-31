@@ -27,8 +27,8 @@ const pages={home:'Обзор',tune:'Настройки',download:'Обновл�
 const games={disabled:'Выключен',all:'TCP и UDP',tcp:'Только TCP',udp:'Только UDP'};
 const ips={loaded:'По списку',none:'Выключен',any:'Все адреса'};
 const statuses={running:'Запущена',stopped:'Остановлена',absent:'Не установлена',pending:'Переход…',unknown:'Нет доступа',paused:'Приостановлена'};
-let state,page='home',selected='',serial=0,stamp='',nextVersion='',checkInfo='Проверка ещё не выполнялась',checking=false;
-let timer,waiting=false,watch,listNotice=false,resumeFlow=false,pendingUpdate=false;
+let state,page='home',selected='',serial=0,nextVersion='',checkInfo='Проверка ещё не выполнялась',checking=false;
+let timer,waiting=false,listNotice=false,resumeFlow=false,pendingUpdate=false;
 const callbacks=new Map();
 let appVersionAvailable='',appInfo='Проверка ещё не выполнялась',appChecking=false,pendingApp=false;
 let lastOutput='',lastTitle='';
@@ -44,19 +44,11 @@ function strategySelect(){
     ${best.map(r=>option(r.name,r.ping)).join('')}</optgroup>
     <optgroup label="Остальные стратегии">${state.strategies.filter(n=>!best.some(r=>r.name===n)).map(n=>option(n)).join('')}</optgroup></select>`;
 }
-function ranking(){
-  const info=state.reports;
-  if(!info.top.length)return `<section class="card">${row('pulse','Рейтинг стратегий',esc(info.reason),btn('tests','Тестировать','play'),'mint')}</section>`;
-  const {ok,unsupported}=info.top[0];
-  const title=unsupported?'Лучшие по доступным проверкам':'Лучшие стратегии';
-  const checks=unsupported?`HTTP/TLS · успешно ${ok}, недоступно ${unsupported}`:'Без ошибок';
-  const rows=info.top.map((r,i)=>`<button class="score ${selected===r.name?'picked':''}" data-do="pick-${i}" title="Выбрать ${esc(r.name)} · ${checks} · Ответов ping — ${r.targets} из ${r.targets}"><b>${i+1}</b><span>${esc(r.name.replace(/^general \((.*)\)$/,'$1'))}</span><strong>${r.ping.toLocaleString('ru-RU')} мс</strong></button>`).join('');
-  return card(title,`<div class="scores">${rows}</div><p class="caption">${checks} · Средний пинг · ${esc(info.date)}</p>`,btn('tests','Новый тест','play','text'),'ratings');
-}
 const modal=$('modal');
 new MutationObserver(()=>window.chrome.webview.postMessage({id:0,cmd:'dialog',open:modal.open}))
   .observe(modal,{attributes:true,attributeFilter:['open']});
 window.chrome.webview.addEventListener('message',({data})=>{
+  if(data.activated){refreshOnReturn();return}
   if(data.listsChanged){listNotice=true;notifyList();return}
   if(data.progress){if($('progress'))$('progress').textContent=data.progress;return}
   const cb=callbacks.get(data.id);
@@ -120,25 +112,28 @@ function externalRows(){
 function home(){
   const present=state.status!=='absent',running=state.status==='running';
   const manageable=['running','stopped','absent'].includes(state.status);
-  const strategy=strategySelect();
-  const remove=btn('remove','Удалить службы','trash','ghost danger');
-  const toggle=btn(running?'stop':'start',running?'Остановить':'Запустить',running?'stop':'power','primary');
-  const cleanup=state.process||state.driver!=='absent'||state.hasLeftovers;
-  const install=strategy+btn('install','Установить службу','plus','primary');
-  const controls=manageable ? (present?toggle+remove:install) : btn('refresh','Проверить статус','refresh');
+  const toggle=!manageable?btn('refresh','Проверить статус','refresh','primary'):
+    running?btn('disconnect','Отключиться','stop','primary connected'):
+    btn(present&&state.installed===selected?'start':'install','Подключить','power','primary');
+  const selectedPing=state.reports.top.find(r=>r.name===selected)?.ping;
+  const name=running?state.installed:selected;
+  const ping=state.reports.top.find(r=>r.name===name)?.ping;
+  const detail=running?(ping==null?'Служба запущена':ping.toLocaleString('ru-RU')+' мс'):
+    !present?'Служба не установлена':manageable?'Готово к запуску':statuses[state.status];
   return `<section class="hero">
     <canvas id="art" aria-hidden="true"></canvas>
-    <div class="label">${icon('layers',17)} Управление службой <span class="tag">Ядро v${esc(state.version)}</span></div>
-    <div class="headline"><i class="${running?'on':''}"></i>${statuses[state.status]}</div>
-    ${present?`<p style="margin:-11px 0 18px">Стратегия службы · ${esc(state.installed||'Не определена')}</p>`:''}
-    ${present?'':'<p class="strategy-label">Стратегия запуска</p>'}
-    <div class="line">${controls}</div>
-    ${!present&&cleanup&&!state.external?.length?`<div class="actions"><p>Остались компоненты Zapret или WinDivert</p>${remove}</div>`:''}
-    ${present&&manageable?`<div class="actions">${strategy}${btn('install','Переустановить','refresh','text')}</div>`:''}
-    </section>
-    ${externalRows()}
-    ${ranking()}
-    <div class="cols">${card('Быстрые настройки',filterRows(),btn('go-tune','Все '+icon('right',14),'','text'),'quick')}${components()}</div>`;
+    <div class="summary">
+      <div class="label"><i class="${running?'on':''}"></i> WINWS2 · <span class="tag">Ядро v${esc(state.version)}</span></div>
+      <div class="headline">${running?'Подключено':manageable?'Отключено':statuses[state.status]}</div>
+      <p>${esc(name||'Стратегия не определена')} · ${detail}</p>
+    </div>
+    ${toggle}
+    <div class="launch">
+      <label><strong>${esc(selected.replace(/^general \((.*)\)$/,'$1').slice(0,7))}</strong><span>Выбранная стратегия<b>${esc(selected)}${selectedPing==null?"":" · "+selectedPing.toLocaleString("ru-RU")+" мс"}</b></span>${strategySelect()}</label>
+      <button data-do="tests">${icon('pulse',26)}<span>Проверка стратегий<small>Подобрать лучшую</small></span></button>
+    </div>
+  </section>
+  ${externalRows()}`;
 }
 const autoRow=()=>row('refresh','Автопроверка Zapret','При запуске приложения и стратегий',`<button class="switch" data-do="auto" role="switch" aria-label="Автопроверка обновлений" aria-checked="${state.auto}"></button>`,'mint');
 function settings(){
@@ -179,23 +174,41 @@ function markUpdates(){
 }
 function render(){
   if(!state)return;
-  watch?.disconnect();
+  cancelAnimationFrame(frame);
   $('nav').innerHTML=['home','tune','tool'].map(key=>pageButton(key,19)).join('');
   $('foot').innerHTML=`<hr><button data-do="open-repo" title="GitHub">${icon('github',17)}GitHub</button>${pageButton('download',17)}<button data-do="open-folder" title="Локальная папка">${icon('folder',17)}Локальная папка</button>`;
   markUpdates();
-  $('title').textContent=pages[page];
-  $('refresh').innerHTML=page==='home'?`<small>Обновлено в ${stamp}</small><button class="icon" data-do="refresh" title="Обновить состояние" aria-label="Обновить состояние">${icon('refresh',16)}</button>`:'';
+  $('title').textContent=page==='home'?'':pages[page];
+  $('title').parentElement.hidden=page==='home';
   $('content').innerHTML=({home,tune:settings,download:updates,tool:tools})[page]();
   if($('strategy')) $('strategy').onchange=e=>{
     selected=e.target.value;
-    document.querySelectorAll('.score').forEach((card,i)=>card.classList.toggle('picked',state.reports.top[i].name===selected));
+    render();
+    $('strategy').focus({preventScroll:true});
   };
-  if($('art')){watch=new ResizeObserver(draw);watch.observe($('art'));}
+  if($('art'))animateOverview();
+}
+// При возврате в окно не прерываем диалоги и не применяем устаревший ответ.
+let refreshing=false;
+async function refreshOnReturn(){
+  if(!state||waiting||refreshing)return;
+  if(modal.open){
+    modal.removeEventListener('close',refreshOnReturn);
+    modal.addEventListener('close',refreshOnReturn,{once:true});
+    return;
+  }
+  const previous=state;
+  refreshing=true;
+  try{
+    const result=await call('state');
+    if(!waiting && previous===state && !modal.open &&
+       JSON.stringify(previous)!==JSON.stringify(result.state))accept(result);
+  }catch(e){if(!waiting)toast(e.message,true)}
+  finally{refreshing=false}
 }
 function accept(data){
   state=data.state;
   if(!state.strategies.includes(selected))selected=state.strategies.includes(state.installed)?state.installed:state.reports.top[0]?.name||state.strategies[0]||'';
-  stamp=new Date().toLocaleTimeString('ru-RU');
   render();
 }
 function dialog(title,body,ok,submit,danger=false,cancel='Отмена'){
@@ -253,7 +266,7 @@ async function perform(cmd,props={}){
       return true;
     }
     if(changed)toast(applyNotice);
-    else if(cmd!=='state'&&!isSetting)toast(result.message||'Готово');
+    else if(cmd!=='state'&&!isSetting&&result.message)toast(result.message,cmd==='disconnect');
     return true;
   }catch(e){
     if(isSetting && previous && $('error'))$('error').textContent=e.message;
@@ -336,7 +349,6 @@ async function action(key){
   if(waiting)return;
   if(key==='close'){modal.close();return}
   if(key==='refresh'){if(await perform('state'))toast('Состояние обновлено');return}
-  if(key.startsWith('pick-')){selected=state.reports.top[Number(key.slice(5))].name;render();return}
   if(key==='last'){report(lastTitle,lastOutput);return}
   if(key.startsWith('go-')){go(key.slice(3));return}
   if(key.startsWith('open-')||key.startsWith('list-')){
@@ -375,11 +387,10 @@ async function action(key){
     case 'install':{
       if(!selected)throw Error('В локальной папке нет стратегий.');
       const reinstall=state.status!=='absent';
-      confirmAction(reinstall?'Переустановить службу?':'Установить службу?',`Стратегия — ${selected}.\n\n${state.reports.top.length&&!state.reports.top.some(r=>r.name===selected)?'Стратегия вне пятёрки лучших. Проверьте её результат перед установкой.\n\n':''}${reinstall?'Текущая служба будет заменена. ':''}Zapret запустится сейчас и будет стартовать вместе с Windows. Штатный скрипт также включает метки времени TCP. Windows запросит права администратора.`,reinstall?'Переустановить':'Установить',key,{strategy:selected});break;
+      confirmAction(reinstall?'Переустановить службу?':'Установить службу?',`Стратегия — ${selected}.\n\n${state.reports.top.length&&!state.reports.top.some(r=>r.name===selected)?'Стратегия вне пятёрки лучших. Проверьте её результат перед установкой.\n\n':''}${reinstall?'Текущая служба будет заменена. ':''}Zapret запустится сейчас и будет стартовать вместе с Windows. Штатный скрипт также включает метки времени TCP.`,reinstall?'Переустановить':'Установить',key,{strategy:selected});break;
     }
-    case 'start':case 'stop':case 'hosts':await perform(key);break;
+    case 'start':case 'disconnect':case 'hosts':await perform(key);break;
     case 'ips':confirmAction('Обновить IPSet?','Текущий список будет заменён версией из репозитория. Фильтр перейдёт в режим «По списку».','Обновить',key);break;
-    case 'remove':confirmAction('Удалить службы?','Штатная команда остановит процессы winws и winws2, удалит службы Zapret, WinDivert и WinDivert14. Это может затронуть другие приложения.','Удалить',key,{},true);break;
     case 'diagnostics':
       dialog('Диагностика Windows',`<p>Штатный скрипт может включить метки времени TCP, удалить неиспользуемый WinDivert и конфликтующую службу GoodbyeDPI.</p>
       <label class="check"><input type="checkbox" id="conflicts">Также удалить другие конфликтующие службы</label>
@@ -395,7 +406,7 @@ async function action(key){
         break;
       }
       if(state.status!=='absent'||state.process){
-        dialog('Тестирование стратегий','<p>Для штатного теста требуется удалить службу Zapret и закрыть отдельные стратегии. После тестирования службу можно установить снова.</p>','К обзору',()=>{modal.close();go('home')});break;
+        dialog('Тестирование стратегий','<p>Для штатного теста требуется удалить службу Zapret и закрыть отдельные стратегии. После тестирования службу можно установить снова.</p>',state.status==='running'?'К обзору':'К инструментам',()=>{modal.close();go(state.status==='running'?'home':'tool')});break;
       }
       dialog('Тестирование стратегий',`<label>Тип теста${select('kind',{standard:'HTTP и пинг · обновить рейтинг',dpi:'Проверка DPI · без пинга'},'standard','Тип теста')}</label>
         <label class="check"><input id="all" type="checkbox" checked>Все стратегии (${state.strategies.length})</label>
@@ -414,41 +425,62 @@ document.addEventListener('click',e=>{
   const el=e.target.closest('[data-do]');
   if(el)action(el.dataset.do).catch(e=>toast(e.message,true));
 });
-function draw(){
-  const canvas=$('art'); if(!canvas)return;
-  const w=canvas.clientWidth,h=canvas.clientHeight,dpr=window.devicePixelRatio;
-  canvas.width=w*dpr;canvas.height=h*dpr;
-  const c=canvas.getContext('2d');c.scale(dpr,dpr);
-  const cx=w*.79,cy=h*.53,r=Math.min(w*.162,h*.59);
-  const glow=c.createRadialGradient(cx,cy,2,cx,cy,r*1.72);
-  glow.addColorStop(0,'#0e3d41');glow.addColorStop(.54,'#14555288');glow.addColorStop(1,'#10483c00');
-  c.fillStyle=glow;c.fillRect(0,0,w,h);
-  c.translate(cx,cy);c.rotate(-.32);
-  const point=(x,y,r,fill)=>{c.fillStyle=fill;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()};
-  for(let x=-r*2.6;x<r*2;x+=16)for(let y=-2*r;y<r*2;y+=16)point(x,y,.7,'#88ffe021');
-  c.strokeStyle='#6effce25';c.lineWidth=.7;
-  for(let i=0;i<3;i++){
-    c.beginPath();c.ellipse(0,0,r*(1.07+.115*i),r*(1.07+.115*i),0,0,Math.PI*2);c.stroke();
-  }
-  for(let i=0;i<76;i++){
-    const t=Math.PI*(i+.5)/76,rad=Math.sin(t),y=-Math.cos(t);
-    const steps=Math.round(rad*164);
-    for(let j=0;j<steps;j++){
-      const a=j*Math.PI*2/steps+.25*Math.sin(3*t),x=rad*Math.cos(a),z=rad*Math.sin(a);
-      const light=(.48+.52*Math.sin(x*5+y*3+Math.cos(y*7+z*2)*2+z*4))**2;
-      const alpha=z>0?.19+light*.68:.055;
-      point(x*r,y*r,r/142*(.76+light*.6),`rgba(100,249,209,${alpha})`);
+const tau=Math.PI*2,mix=(a,b,t)=>a+(b-a)*t;
+let frame,progress;
+function animateOverview(){
+  const c=$('art'),g=c.getContext('2d'),target=Number(state.status==='running');
+  const summary=document.querySelector('.summary'),btn=document.querySelector('.hero .primary');
+  let last=0;
+  progress??=target;
+  function draw(ms){
+    frame=requestAnimationFrame(draw);
+    if(ms-last<30)return;
+    let p=progress;
+    const dt=Math.min(48,ms-last);last=ms;
+    if(p!==target){p=target?Math.min(1,p+dt/1550):Math.max(0,p-dt/1550);progress=p;}
+    // Центр и радиус зависят от свободного места между подписью и кнопкой.
+    const s=p*p*(3-2*p),time=ms*.001;
+    const {width:w,height:h,top}=c.getBoundingClientRect();
+    const A=summary.getBoundingClientRect().bottom-top,B=btn.getBoundingClientRect().top-top;
+    const cy=(A+B)/2,r=Math.max(1,Math.min((B-A)*.395,w*.235));
+    const C=Math.cos(.32),S=Math.sin(.32),orbits=[[-.55,1.58,.48],[.32,1.39,.63]],d=Math.min(devicePixelRatio,2);
+    if(c.width!==Math.round(w*d)||c.height!==Math.round(h*d)){c.width=Math.round(w*d);c.height=Math.round(h*d)}
+    g.setTransform(c.width/w,0,0,c.height/h,c.width/2,cy*c.height/h);g.clearRect(-w/2,-cy,w,h);
+    function wave(u,v){return Math.min(h*.1365,w*.21)*(.46*Math.cos(u*13-time*.75+v*2.4)+.27*Math.sin(u*17+time*.61+v*4.8)+.18*Math.sin(u*29-time*.63-v*1.6)+.10*v)}
+    function dot(x,y,size,a){g.globalAlpha=a;g.beginPath();g.arc(x,y,size,0,tau);g.fill()}
+    g.fillStyle='#73ffdb';g.strokeStyle='#59f4cd';
+    if(s<1){
+    g.globalAlpha=.15*(1-s);g.lineWidth=.65;for(let i=0;i<3;i++){g.beginPath();g.arc(0,0,r*(1+i*.074),0,tau);g.stroke()}
+    for(const [a,rx,ry] of orbits){g.globalAlpha=.42*(1-s);g.beginPath();g.ellipse(0,0,r*rx*(1+s),r*ry,a*(1-s),0,tau);g.stroke()}}
+    // Точки сферы и нити волны используют общие координаты вдоль параллелей.
+    for(let i=0;i<76;i++){
+      const t=Math.PI*(i+.5)/76,rad=Math.sin(t),y=-Math.cos(t),v=i/75-.5;
+      const phase=.25*Math.sin(3*t)+time*.14;
+      if(s<1){
+        const n=Math.round(rad*174);
+        for(let j=0;j<n;j++){
+          const u=j/n,a=u*tau+phase,x=rad*Math.cos(a),z=rad*Math.sin(a);
+          const l=(.48+.52*Math.sin(x*5+y*3+Math.cos(y*7+z*2)*2+z*4))**2;
+          dot(mix((x*C+y*S)*r,w*(u-.5),s),mix((y*C-x*S)*r,s?wave(u,v):0,s),
+              .58+.6*l,(1-s*s)*(z>0?.21+l*.74:.065));
+        }
+      }
+      if(s>0&&i%2===0){
+        g.globalAlpha=s*s*(.36+.51*Math.cos(i*.25)**2);
+        g.lineWidth=1.05;
+        g.beginPath();
+        for(let j=0;j<=250;j++){
+          const u=j/250,x=rad*Math.cos(u*tau+phase);
+          g.lineTo(mix((x*C+y*S)*r,w*(u-.5),s),mix((y*C-x*S)*r,wave(u,v),s));
+        }
+        g.stroke();
+      }
     }
+    for(let i=0;i<7;i++){
+    const [tilt,rx,ry]=orbits[i]||[-.32,.81,.69],a=i<2?i*3.14+.27+time*.23:i*2.4+time*.23,dx=r*rx*Math.cos(a)*(i<2?1+s:1),dy=r*ry*Math.sin(a),angle=tilt*(i<2?1-s:1),u=.055+i*.148+.026*Math.sin(time+i),x=mix(dx*Math.cos(angle)-dy*Math.sin(angle),w*(u-.5),s),y=mix(dx*Math.sin(angle)+dy*Math.cos(angle),wave(u,(i*10+4)/75-.5),s);
+    g.shadowBlur=12;g.shadowColor='#45ffd3';dot(x,y,6,.16);g.fillStyle='#cefff5';dot(x,y,2.4,.95);g.fillStyle='#73ffdb';g.shadowBlur=0}
   }
-  c.strokeStyle='#84eed683';c.lineWidth=1;
-  for(const [angle,rx,ry,phase] of [[-.23,1.68,.48,2.69],[.64,1.39,.63,.51]]){
-    c.save();c.rotate(angle);c.beginPath();c.ellipse(0,0,r*rx,r*ry,0,0,Math.PI);c.stroke();
-    c.strokeStyle='#a2fff826';c.beginPath();c.ellipse(0,0,r*rx,r*ry,0,Math.PI,Math.PI*2);c.stroke();
-    c.shadowBlur=12;c.shadowColor='#66ffcf';point(Math.cos(phase)*r*rx,Math.sin(phase)*r*ry,3,'#b3ffec');c.restore();
-  }
-  for(const [x,y] of [[-.58,-.47],[.63,.39],[.23,-.18],[-.38,.66],[.88,-.39]]){
-    point(x*r,y*r,6,'#8bffe429');point(x*r,y*r,2.2,'#b6ffed');
-  }
+  frame=requestAnimationFrame(draw);
 }
 (async()=>{
   if(await perform('state')){

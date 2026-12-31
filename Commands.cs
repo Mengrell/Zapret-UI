@@ -44,7 +44,15 @@ internal sealed partial class Project
         var info = new ProcessStartInfo { UseShellExecute = true, Verb = "runas", WorkingDirectory = root };
         try
         {
-            if (action is "start" or "stop")
+            if (action == "disconnect")
+            {
+                // net stop ждёт остановки службы. Общие драйверы и сторонние стратегии не трогаем.
+                info.WorkingDirectory = system;
+                info.FileName = Path.Combine(system, "cmd.exe");
+                info.Arguments = "/d /c net.exe stop zapret && sc.exe delete zapret";
+                info.WindowStyle = ProcessWindowStyle.Hidden;
+            }
+            else if (action is "start" or "stop")
             {
                 info.FileName = Path.Combine(system, "sc.exe");
                 info.Arguments = action + " zapret";
@@ -64,7 +72,7 @@ internal sealed partial class Project
             await process.WaitForExitAsync();
             if (process.ExitCode != 0)
                 throw new InvalidOperationException($"Команда завершилась с кодом {process.ExitCode}. Проверьте состояние в разделе «Инструменты».");
-            string? expected = action switch { "install" or "start" => "running", "stop" => "stopped", "remove" => "absent", _ => null };
+            string? expected = action switch { "install" or "start" => "running", "stop" => "stopped", "remove" or "disconnect" => "absent", _ => null };
             if (expected == null) return;
             for (int i = 0; i < 30; i++)
             {
@@ -74,6 +82,51 @@ internal sealed partial class Project
             throw new InvalidOperationException("Служба не перешла в ожидаемое состояние. Проверьте статус и запустите диагностику.");
         }
         finally { if (temp != null) File.Delete(temp); }
+    }
+
+    internal bool OwnDriver(string? image)
+    {
+        if (string.IsNullOrWhiteSpace(image)) return false;
+        string path = image.Trim().Trim('"');
+        if (path.StartsWith(@"\??\") || path.StartsWith(@"\\?\")) path = path[4..];
+        return Path.IsPathFullyQualified(path) && string.Equals(Path.GetFullPath(path),
+            Path.GetFullPath(PathOf("bin/WinDivert64.sys")), StringComparison.OrdinalIgnoreCase);
+    }
+
+    // Драйвер может использоваться другой программой. Не удаляем его и не выгружаем принудительно.
+    internal async Task<string> StopDrivers()
+    {
+        var warnings = new List<string>();
+        foreach (var name in new[] { "WinDivert", "WinDivert14" })
+        {
+            try
+            {
+                string status = Service(name);
+                if (status is "absent" or "stopped") continue;
+                var image = Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\" + name, "ImagePath", null) as string;
+                if (!OwnDriver(image))
+                {
+                    warnings.Add($"{name}: путь к драйверу этой установки не подтверждён.");
+                    continue;
+                }
+                if (Service("zapret") != "absent" || Running("winws") || Running("winws2"))
+                {
+                    warnings.Add($"{name}: есть активная стратегия.");
+                    continue;
+                }
+                using var stop = Process.Start(new ProcessStartInfo(Path.Combine(Environment.SystemDirectory,"sc.exe"))
+                {
+                    UseShellExecute = false, CreateNoWindow = true, ArgumentList = { "stop", name }
+                }) ?? throw new IOException("Не удалось запустить sc.exe.");
+                await stop.WaitForExitAsync();
+                for (int i=0; i<20 && Service(name)=="pending"; i++) await Task.Delay(200);
+                if (Service(name) is not ("absent" or "stopped"))
+                    warnings.Add($"{name}: не удалось остановить драйвер. Возможно, он занят другим приложением.");
+            }
+            catch (Exception ex) { warnings.Add($"{name}: {ex.Message}"); }
+        }
+        return string.Join(" ",warnings);
     }
 
     internal void Open(string target)

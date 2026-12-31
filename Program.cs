@@ -21,6 +21,25 @@ internal static partial class Program
         ApplicationConfiguration.Initialize();
         var project = new Project(Project.DataDir);
         SelectTestProfile(ref project);
+        // Старый обновлятор запускает EXE без ShellExecute и ждёт сигнала готовности.
+        // При перезапуске после обновления сохраняем права родительского процесса.
+        if (project.IsDesktop && args.Length == 0)
+        {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            if (!new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator))
+            {
+                try
+                {
+                    using var elevated = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(Environment.ProcessPath!)
+                    {
+                        UseShellExecute = true, Verb = "runas", WorkingDirectory = AppContext.BaseDirectory
+                    });
+                }
+                catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223) { }
+                catch (Exception ex) { MessageBox.Show(ex.Message, "Zapret UI"); }
+                return;
+            }
+        }
         string instance = project.IsDesktop ? "Zapret.UI" : "Zapret.UI.Preview";
         using var mutex = new Mutex(false, @"Local\" + instance);
         using var signal = AppRestart.OpenSignal(args);
@@ -119,6 +138,11 @@ internal sealed partial class MainWindow : Form
             core.WebMessageReceived += MessageReceived;
             WatchLists();
             // Метки в шаблоне HTML заменяем встроенными стилями и скриптом, чтобы распространять один EXE.
+            Activated += (_, _) =>
+            {
+                if (!busy && !web.IsDisposed && !IsDisposed)
+                    core.PostWebMessageAsJson("{\"activated\":true}");
+            };
             core.NavigateToString(Resource("index.html").Replace("/*STYLE*/", Resource("style.css")).Replace("/*SCRIPT*/", Resource("app.js")));
         }
         catch (Exception ex)
@@ -217,6 +241,10 @@ internal sealed partial class MainWindow : Form
                 case "hosts": message = await project.Hosts(); break;
                 case "ips": await project.UpdateIps(); message = "Список IPSet обновлён. Выбран режим «По списку»."; break;
                 case "install": await project.Run(cmd, Get("strategy")); break;
+                case "disconnect":
+                    await project.Run(cmd);
+                    message = await project.StopDrivers();
+                    break;
                 case "remove": case "start": case "stop":
                     await project.Run(cmd); break;
                 case "stopExternal":

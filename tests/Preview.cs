@@ -152,11 +152,11 @@ internal sealed partial class MainWindow
                 await browser.ExecuteScriptAsync("go('tune');$('toast').hidden=true");
                 await Expect("!document.querySelector('.notice') && $('toast').hidden && document.querySelector('[data-do=open-folder]').title==='Локальная папка' && document.querySelector('[data-do=open-folder]').textContent.trim()==='Локальная папка'","Settings");
                 await Expect("!document.querySelector('[data-do=auto]')","No duplicate check in settings");
-                await Expect("!$('refresh').hasChildNodes()","No status refresh in settings");
+                await Expect("!$('refresh')","No status refresh in settings");
                 await browser.ExecuteScriptAsync("document.querySelector('[data-do=go-tool]').click()");
-                await Expect("page==='tool' && !$('refresh').hasChildNodes() && document.querySelector('[data-do=ips]') && document.querySelector('[data-do=hosts]') && $('content').innerText.includes('Сетевые списки')","Network lists in tools");
+                await Expect("page==='tool' && !$('refresh') && document.querySelector('[data-do=ips]') && document.querySelector('[data-do=hosts]') && $('content').innerText.includes('Сетевые списки')","Network lists in tools");
                 await browser.ExecuteScriptAsync("document.querySelector('#foot [data-do=go-download]').click()");
-                await Expect("page==='download' && !$('refresh').hasChildNodes() && !document.querySelector('[data-do=ips],[data-do=hosts]') && !document.querySelector('#nav [data-do=go-download]')","Footer opens updates");
+                await Expect("page==='download' && !$('refresh') && !document.querySelector('[data-do=ips],[data-do=hosts]') && !document.querySelector('#nav [data-do=go-download]')","Footer opens updates");
                 await Expect("document.querySelectorAll('[data-do=auto]').length===1 && document.querySelectorAll('[data-do=autoApp]').length===1","Separate update switches");
                 foreach (bool enabled in new[] {true,false})
                 {
@@ -179,8 +179,11 @@ internal sealed partial class MainWindow
                 await browser.ExecuteScriptAsync("perform('game',{mode:state.game==='tcp'?'all':'tcp',tcp:state.tcp,udp:state.udp})");
                 await Expect("!waiting && !$('toast').hidden && $('toast').textContent===applyNotice","Changed settings");
                 await browser.ExecuteScriptAsync("go('home');$('toast').hidden=true;state.external=[]");
-                await Expect("$('refresh').querySelector('[data-do=refresh]') && $('refresh').textContent.includes('Обновлено в')","Overview status refresh");
-                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.2","",1),("","2.1.0",1),("","",0),("1.0.2","2.1.0",2)})
+                await Expect("!$('refresh') && !$('title').textContent && !document.querySelector('.summary button')","No manual refresh");
+                await browser.ExecuteScriptAsync("state.version='test';refreshOnReturn()");
+                await Expect("state.version!=='test' && !refreshing && !waiting && !modal.open","Refresh on activation");
+
+                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.4","",1),("","2.1.0",1),("","",0),("1.0.4","2.1.0",2)})
                 {
                     await browser.ExecuteScriptAsync($"go('home');appVersionAvailable='{ui}';nextVersion='{flow}';refreshOffers()");
                     await Expect("!document.querySelector('#offers,.release,[data-do=offer],[data-do=offerApp]') && !modal.open","No offers on overview");
@@ -234,9 +237,11 @@ internal sealed partial class MainWindow
                     """;
                 const string limited = """
                     state.reports.top.forEach(r=>{r.ok=23;r.unsupported=13});render();
-                    document.querySelectorAll('.score').length===5 &&
-                    document.querySelector('.ratings').innerText.includes('Лучшие по доступным проверкам') &&
-                    document.querySelector('.ratings .caption').innerText.includes('успешно 23, недоступно 13') &&
+                    !document.querySelector('.ratings,.quick,.status') &&
+                    document.querySelectorAll('#content > *').length===1 &&
+                    document.querySelector('.launch [data-do=tests]') &&
+                    document.querySelector('.hero [data-do=install]').textContent==='Подключить' &&
+                    document.querySelectorAll('#strategy optgroup:first-child option').length===5 &&
                     document.querySelector('#strategy optgroup').label.includes('доступным проверкам')
                     """;
                 if (await browser.ExecuteScriptAsync(demo+limited) != "true")
@@ -258,17 +263,17 @@ internal sealed partial class MainWindow
                 foreach (var (name, command) in new[]{
                     ("home",demo),
                     ("strategy", "document.getElementById('strategy').showPicker();document.getElementById('strategy').matches(':open')"),
-                    ("pick","action('pick-1');document.getElementById('strategy').value"),
+                    ("pick","$('strategy').selectedIndex=1;$('strategy').dispatchEvent(new Event('change'));selected"),
                     ("tests","action('tests').then(()=>document.getElementById('all')?.click())"),
                     ("diagnostics","modal.close();action('diagnostics')"),
                     ("settings","modal.close();go('tune')"),("game","action('game')"),
                     ("game-options","document.getElementById('mode').showPicker();document.getElementById('mode').matches(':open')"),
                     ("updates","modal.close();state.auto=state.autoApp=true;appInfo=checkInfo='Установлена последняя версия';go('download')"),
-                    ("app-offer","appVersionAvailable='1.0.2';offerApp()"),
+                    ("app-offer","appVersionAvailable='1.0.4';offerApp()"),
                     ("app-decline","modal.querySelector('.actions button').click();appVersionAvailable='';modal.open"),
                     ("tools","go('tool')"),
-                    ("installed",demo+"go('home');state.status='running';state.process=true;state.driver='running';state.installed=selected;render();document.querySelector('[data-do=stop]').textContent"),
-                    ("stopped","state.status='stopped';state.process=false;state.driver='stopped';render();document.querySelector('[data-do=start]').textContent"),
+                    ("installed",demo+"go('home');state.status='running';state.process=true;state.driver='running';state.installed=selected;render();document.querySelector('[data-do=disconnect]').textContent"),
+                    ("stopped","state.status='absent';state.installed='';state.process=false;state.driver='stopped';render();document.querySelector('[data-do=install]').textContent"),
                     ("offer","state.process=false;nextVersion='2.1.0';offer()"),
                     ("decline","modal.querySelector('.actions button').click();modal.open"),
                     ("narrow","refreshOffers();document.getElementById('strategy').showPicker()")
@@ -276,9 +281,25 @@ internal sealed partial class MainWindow
                 {
                     if (name == "narrow") ClientSize = new Size(820 * DeviceDpi / 96, 570 * DeviceDpi / 96);
                     File.AppendAllText(log, name+" "+await browser.ExecuteScriptAsync(command)+"\n");
+                    if (name is "installed" or "stopped")
+                    {
+                        await Expect("progress>0 && progress<1", "Animated transition "+name);
+                        await Expect(name=="installed" ? "progress===1" : "progress===0", "Animation endpoint "+name);
+                        File.AppendAllText(log,"Animation passed "+name+"\n");
+                    }
+                    if (name is "home" or "pick")
+                        await Expect("""
+                            (() => {
+                                const select = $('strategy'), r = select.closest('label').getBoundingClientRect();
+                                return [10,r.width/2,r.width-20].every(x =>
+                                    [10,r.height/2,r.height-10].every(y =>
+                                        document.elementFromPoint(r.left+x,r.top+y)===select));
+                            })()
+                            ""","Full strategy card hit area");
                     if (name == "installed")
                     {
-                        await Expect("document.querySelector('[data-do=stop] rect')?.getBoundingClientRect().width>9 && getComputedStyle(document.querySelector('[data-do=stop] rect')).fill!=='none'","Stop icon");
+                        await Expect("document.querySelector('[data-do=disconnect]').textContent==='Отключиться' && !document.querySelector('#content .card')","Single disconnect control");
+                        await Expect("document.querySelector('[data-do=disconnect] rect')?.getBoundingClientRect().width>9 && getComputedStyle(document.querySelector('[data-do=disconnect] rect')).fill!=='none'","Stop icon");
                         File.AppendAllText(log,"Version, sidebar and stop icon passed\n");
                     }
                     await Task.Delay(300);
@@ -290,6 +311,19 @@ internal sealed partial class MainWindow
                         File.AppendAllText(log,"Sidebar order in both layouts passed\n");
                     }
                     await CaptureWindow(browser,name);
+                    if (name is "stopped" or "narrow")
+                    {
+                        await browser.ExecuteScriptAsync("toast('Проверка положения уведомления')");
+                        await Expect("""
+                            (() => {
+                                const t=$('toast').getBoundingClientRect(), m=document.querySelector('main').getBoundingClientRect();
+                                return t.width>0 && Math.abs(t.left+t.right-m.left-m.right)<2;
+                            })()
+                            ""","Toast centered in main panel");
+                        await browser.ExecuteScriptAsync("$('toast').hidden=true");
+                    }
+                    if (name=="tools")
+                        await Expect("!document.querySelector('[data-do=remove]') && !$('content').innerText.includes('Полная очистка')","No manual cleanup");
                 }
                 CheckFrame();
                 File.AppendAllText(log, "Rounded corners, edges and sizing checks passed\nFrame checks passed\n");
