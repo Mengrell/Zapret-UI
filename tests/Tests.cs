@@ -224,17 +224,24 @@ Assert(profile.ReportSummary().top.Length==5,"skip DPI report");
 byte[] Metadata(string tag="v1.0.1", string name="Zapret-UI.exe", bool draft=false, bool prerelease=false,
     string? hash=null, long size=2000) => JsonSerializer.SerializeToUtf8Bytes(
     new { tag_name=tag, draft, prerelease, assets=new[]{ new { name, id=451, state="uploaded", size, digest=hash??"sha256:"+new string('a',64) } } });
-var next = AppUpdates.Parse(Metadata(),"1.0.0",true);
-Assert(next is {Version:"1.0.1",Private:true,AssetId:451},"new UI release");
-Assert(AppUpdates.Parse(Metadata("v1.10.0"),"1.9.9",false)?.Version=="1.10.0","numeric version comparison");
+foreach (var (code,remaining,expected) in new[]{(403,"0","ограничил"),(403,"4","403"),(404,"0","404"),(429,"1","ограничил")})
+{
+    using var response = new System.Net.Http.HttpResponseMessage((System.Net.HttpStatusCode)code);
+    response.Headers.Add("X-RateLimit-Remaining",remaining);
+    try { AppUpdates.CheckResponse(response); throw new Exception("Missing HTTP error"); }
+    catch (InvalidOperationException ex) { Assert(ex.Message.Contains(expected) && !ex.Message.Contains("CLI"),"public release HTTP "+code); }
+}
+var next = AppUpdates.Parse(Metadata(),"1.0.0");
+Assert(next is {Version:"1.0.1",AssetId:451},"new UI release");
+Assert(AppUpdates.Parse(Metadata("v1.10.0"),"1.9.9")?.Version=="1.10.0","numeric version comparison");
 foreach (var data in new[]{Metadata("v0.9.9"),Metadata(draft:true),Metadata(prerelease:true)})
-    Assert(AppUpdates.Parse(data,"1.0.0",false)==null,"no UI downgrade, equal release, drafts or prereleases");
+    Assert(AppUpdates.Parse(data,"1.0.0")==null,"no UI downgrade, equal release, drafts or prereleases");
 foreach (var data in new[]{Metadata(name:"other.exe"),Metadata("latest"),Metadata(hash:"sha256:wrong"),Metadata(size:0),Metadata(size:300_000_000)})
-    Reject(()=>AppUpdates.Parse(data,"1.0.0",false),"reject invalid release");
+    Reject(()=>AppUpdates.Parse(data,"1.0.0"),"reject invalid release");
 var same = Metadata("v1.0.0", "ZapretUI.exe");
-Assert(AppUpdates.Parse(same,"1.0.0",false,new string('A',64))==null,"same release and bytes");
-Assert(AppUpdates.Parse(same,"1.0.0",false,new string('b',64))?.Version=="1.0.0","replacement build");
-Assert(AppUpdates.Parse(same,"1.0.1",false,new string('b',64))==null,"no downgrade on digest difference");
+Assert(AppUpdates.Parse(same,"1.0.0",new string('A',64))==null,"same release and bytes");
+Assert(AppUpdates.Parse(same,"1.0.0",new string('b',64))?.Version=="1.0.0","replacement build");
+Assert(AppUpdates.Parse(same,"1.0.1",new string('b',64))==null,"no downgrade on digest difference");
 byte[] Dual(string digest, bool reverse=false) {
     var assets = new[] {new {name="ZapretUI.exe",id=2,state="uploaded",size=5000,digest="sha256:"+digest},
         new {name="Zapret-UI.exe",id=3,state="uploaded",size=5000,digest="sha256:"+new string('b',64)}};
@@ -242,12 +249,12 @@ byte[] Dual(string digest, bool reverse=false) {
     return JsonSerializer.SerializeToUtf8Bytes(new {tag_name="v1.0.1", draft=false, prerelease=false, assets});
 }
 foreach(bool reverse in new[]{true,false})
-    Assert(AppUpdates.Parse(Dual(new string('b',64),reverse),"1.0.0",false)?.AssetId==2,"prefer current asset");
-Reject(()=>AppUpdates.Parse(Dual(new string('c',64)),"1.0.0",false),"different transition binaries");
-Reject(()=>AppUpdates.Parse(Metadata("v1.0.0",hash:""),"1.0.0",false),"missing equal build digest");
+    Assert(AppUpdates.Parse(Dual(new string('b',64),reverse),"1.0.0")?.AssetId==2,"prefer current asset");
+Reject(()=>AppUpdates.Parse(Dual(new string('c',64)),"1.0.0"),"different transition binaries");
+Reject(()=>AppUpdates.Parse(Metadata("v1.0.0",hash:""),"1.0.0"),"missing equal build digest");
 string exe=p.PathOf("Fake UI.exe"), staged=exe+".download", prior=exe+".previous";
 var executableBytes=File.ReadAllBytes(typeof(AppUpdates).Assembly.Location);
-var candidate=new AppRelease(AppUpdates.Current,451,executableBytes.Length,Convert.ToHexString(SHA256.HashData(executableBytes)),false);
+var candidate=new AppRelease(AppUpdates.Current,451,executableBytes.Length,Convert.ToHexString(SHA256.HashData(executableBytes)));
 File.WriteAllText(exe,"old version");
 File.WriteAllBytes(staged,executableBytes);
 using(var file=File.OpenRead(staged))
@@ -274,7 +281,7 @@ if (args is ["--verify-release"])
         await AppUpdates.Download(remote,verify,null,p.PathOf("updates/ui"));
         using (var downloaded = File.OpenRead(verify)) AppUpdates.Validate(downloaded,remote);
         Assert(File.Exists(verify),"real release verified");
-        Console.WriteLine($"Verified GitHub UI {remote.Version}, {remote.Size} bytes. CLI: {remote.Private}");
+        Console.WriteLine($"Verified GitHub UI {remote.Version}, {remote.Size} bytes.");
     }
     finally {File.Delete(verify);}
 }

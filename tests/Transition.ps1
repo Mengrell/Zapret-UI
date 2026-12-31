@@ -39,7 +39,7 @@ foreach ($src in $old,$current) {
 }
 foreach($build in 'legacy','fixed','A','B') {
     $source=if ($build -eq 'legacy') {$old} else {$current}
-    $version=if ($build -in 'legacy','fixed') {'1.0.0'} else {'1.0.3'}
+    $version=if ($build -in 'legacy','fixed') {'1.0.0'} else {'1.0.4'}
     dotnet publish "$source\Zapret.csproj" -c Release -p:Preview=true -p:NuGetAudit=false "-p:Version=$version" "-p:InformationalVersion=$version+$build" -o "$work\$build" --verbosity quiet
     if($LASTEXITCODE) {throw "Build $build failed"}
 }

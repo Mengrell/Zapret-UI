@@ -81,7 +81,7 @@ internal sealed partial class MainWindow
                     await Js("modal.close();go('home')");
                 }
                 await Js("go('download');document.querySelector('[data-do=checkApp]').click()");
-                await Expect("!appChecking && modal.open && appVersionAvailable==='1.0.3'");
+                await Expect("!appChecking && modal.open && appVersionAvailable==='1.0.4'");
                 if(!legacy)
                 {
                     await Js("modal.close();go('home')");
@@ -123,7 +123,7 @@ internal sealed partial class MainWindow
         {
             checks++;
             await output.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new {
-                tag_name="v1.0.3",draft=false,prerelease=false,
+                tag_name="v1.0.4",draft=false,prerelease=false,
                 assets=new[] { new {name="Zapret-UI.exe",id=11,state="uploaded",digest,size},
                                new {name="ZapretUI.exe",id=12,state="uploaded",digest,size} }
             }));

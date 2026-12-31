@@ -259,9 +259,6 @@ async function perform(cmd,props={}){
       lastTitle=cmd==='tests'?'Отчёт тестирования':'Диагностика';
       if(cmd==='tests'&&props.kind==='standard'){
         go('home');
-        const first=state.reports.top[0];
-        const message=first?.unsupported?'Рейтинг составлен по доступным проверкам.':'Рейтинг обновлён.';
-        toast('Тест завершён. '+(first?message:state.reports.reason));
       }else report(lastTitle,lastOutput);
       return true;
     }

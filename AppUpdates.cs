@@ -7,7 +7,7 @@ using System.Text.RegularExpressions;
 
 namespace Zapret;
 
-internal sealed record AppRelease(string Version, long AssetId, long Size, string Digest, bool Private);
+internal sealed record AppRelease(string Version, long AssetId, long Size, string Digest);
 
 internal static class AppUpdates
 {
@@ -37,7 +37,7 @@ internal static class AppUpdates
         return Convert.ToHexString(sha.ComputeHash(stream));
     }
 
-    internal static AppRelease? Parse(byte[] json, string local, bool viaCli, string? localDigest = null)
+    internal static AppRelease? Parse(byte[] json, string local, string? localDigest = null)
     {
         using var doc = JsonDocument.Parse(json);
         var data = doc.RootElement;
@@ -67,7 +67,7 @@ internal static class AppUpdates
             string digest = hash.GetString()![7..].ToUpperInvariant();
             if (selected != null && (digest != selected.Digest || selected.Size != size))
                 throw new InvalidDataException("Две сборки Zapret UI в релизе различаются. Проверьте релиз.");
-            if (preferred || selected == null) selected = new(version.ToString(3), id, size, digest, viaCli);
+            if (preferred || selected == null) selected = new(version.ToString(3), id, size, digest);
         }
         if (selected == null) throw new InvalidDataException($"В релизе {tag} отсутствует {AssetName}.");
         if (version == installed && selected.Digest.Equals(localDigest ?? RunningDigest.Value,
@@ -79,26 +79,30 @@ internal static class AppUpdates
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var buffer = new MemoryStream();
-        bool viaCli = false;
-        try
-        {
-            await Fetch("latest", false, buffer, 2_000_000, null, timeout.Token);
-        }
-        catch (HttpRequestException e) when (e.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.Forbidden)
-        {
-            // Для закрытого репозитория GitHub может вернуть 404 даже при наличии релиза.
-            // В этом случае повторяем запрос через GitHub CLI с уже выполненным входом.
-            viaCli = true;
-            buffer.SetLength(0);
-            await Fetch("latest", true, buffer, 2_000_000, null, timeout.Token);
-        }
-        return await Task.Run(() => Parse(buffer.ToArray(), local ?? Current, viaCli));
+        await Fetch("latest", buffer, 2_000_000, null, timeout.Token);
+        return await Task.Run(() => Parse(buffer.ToArray(), local ?? Current));
     }
 
-    static async Task Fetch(string endpoint, bool viaCli, Stream output, long limit, Action<int>? progress, CancellationToken ct, string? cache = null, string? digest = null)
+    internal static void CheckResponse(HttpResponseMessage response)
+    {
+        if (response.IsSuccessStatusCode) return;
+        var headers = response.Headers;
+        bool limited = response.StatusCode == HttpStatusCode.TooManyRequests ||
+            response.StatusCode == HttpStatusCode.Forbidden &&
+            (headers.RetryAfter != null || headers.TryGetValues("X-RateLimit-Remaining", out var left) && left.Contains("0"));
+        if (limited)
+            throw new InvalidOperationException("GitHub временно ограничил число запросов. Повторите проверку позже.");
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+            throw new InvalidOperationException("GitHub отклонил запрос обновления Zapret UI (HTTP 403). Повторите проверку позже.");
+        if (response.StatusCode == HttpStatusCode.NotFound)
+            throw new InvalidOperationException("Стабильный релиз Zapret UI недоступен (HTTP 404). Проверьте раздел «Релизы на GitHub».");
+        response.EnsureSuccessStatusCode();
+    }
+
+    static async Task Fetch(string endpoint, Stream output, long limit, Action<int>? progress, CancellationToken ct, string? cache = null, string? digest = null)
     {
         string accept = endpoint == "latest" ? "application/vnd.github+json" : "application/octet-stream";
-        if (!viaCli && cache != null && digest != null)
+        if (cache != null && digest != null)
         {
             await ReleaseTransfer.Copy(Http,"https://api.github.com/" + Releases + endpoint,
                 cache,digest,limit,output,progress,ct);
@@ -119,39 +123,14 @@ internal static class AppUpdates
                 if (sent != percent) progress?.Invoke(sent = percent);
             }
         }
-        if (!viaCli)
-        {
-            using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/" + Releases + endpoint);
-            request.Headers.UserAgent.ParseAdd("Zapret-UI/" + Current);
-            request.Headers.Accept.ParseAdd(accept);
-            using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-            response.EnsureSuccessStatusCode();
-            if (response.RequestMessage?.RequestUri?.Scheme != "https") throw new InvalidDataException("Требуется HTTPS.");
-            using var stream = await response.Content.ReadAsStreamAsync(ct);
-            await Copy(stream);
-            return;
-        }
-
-        string cli = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"GitHub CLI","gh.exe");
-        const string noAccess = "Релиз Zapret UI недоступен. Для закрытого репозитория нужен доступ и вход через GitHub CLI (gh auth login).";
-        if (!File.Exists(cli)) throw new InvalidOperationException(noAccess);
-        var info = new ProcessStartInfo(cli)
-        {
-            UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
-            ArgumentList = { "api", "--hostname", "github.com", Releases + endpoint, "-H", "Accept: " + accept }
-        };
-        info.Environment["GH_PROMPT_DISABLED"] = "1";
-        info.Environment["GH_NO_UPDATE_NOTIFIER"] = "1";
-        using var process = Process.Start(info) ?? throw new InvalidOperationException(noAccess);
-        try
-        {
-            var errors = process.StandardError.BaseStream.CopyToAsync(Stream.Null,ct);
-            await Copy(process.StandardOutput.BaseStream);
-            await process.WaitForExitAsync(ct);
-            await errors;
-            if (process.ExitCode != 0) throw new InvalidOperationException(noAccess);
-        }
-        finally { if (!process.HasExited) process.Kill(); }
+        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/" + Releases + endpoint);
+        request.Headers.UserAgent.ParseAdd("Zapret-UI/" + Current);
+        request.Headers.Accept.ParseAdd(accept);
+        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
+        CheckResponse(response);
+        if (response.RequestMessage?.RequestUri?.Scheme != "https") throw new InvalidDataException("Требуется HTTPS.");
+        using var stream = await response.Content.ReadAsStreamAsync(ct);
+        await Copy(stream);
     }
 
     internal static async Task Download(AppRelease release, string stage, Action<int>? progress, string cache)
@@ -159,7 +138,7 @@ internal static class AppUpdates
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(6));
         using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
         {
-            await Fetch("assets/" + release.AssetId, release.Private, output, release.Size, progress, timeout.Token, cache, release.Digest);
+            await Fetch("assets/" + release.AssetId, output, release.Size, progress, timeout.Token, cache, release.Digest);
             output.Flush(true);
         }
         // Размер, хеш и версию временного файла проверяет AppRestart.Replace до замены.

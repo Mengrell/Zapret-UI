@@ -111,7 +111,7 @@ internal sealed partial class MainWindow
                     {
                         var exe = Environment.ProcessPath!;
                         var digest = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(exe)));
-                        var fake = new AppRelease(AppUpdates.Current,1,new FileInfo(exe).Length,digest,false);
+                        var fake = new AppRelease(AppUpdates.Current,1,new FileInfo(exe).Length,digest);
                         await AppRestart.StageAndRestart(fake, new Progress<string>(), path => {
                             File.Copy(exe,path);
                             return Task.CompletedTask;
@@ -183,7 +183,7 @@ internal sealed partial class MainWindow
                 await browser.ExecuteScriptAsync("state.version='test';refreshOnReturn()");
                 await Expect("state.version!=='test' && !refreshing && !waiting && !modal.open","Refresh on activation");
 
-                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.4","",1),("","2.1.0",1),("","",0),("1.0.4","2.1.0",2)})
+                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.5","",1),("","2.1.0",1),("","",0),("1.0.5","2.1.0",2)})
                 {
                     await browser.ExecuteScriptAsync($"go('home');appVersionAvailable='{ui}';nextVersion='{flow}';refreshOffers()");
                     await Expect("!document.querySelector('#offers,.release,[data-do=offer],[data-do=offerApp]') && !modal.open","No offers on overview");
@@ -269,7 +269,7 @@ internal sealed partial class MainWindow
                     ("settings","modal.close();go('tune')"),("game","action('game')"),
                     ("game-options","document.getElementById('mode').showPicker();document.getElementById('mode').matches(':open')"),
                     ("updates","modal.close();state.auto=state.autoApp=true;appInfo=checkInfo='Установлена последняя версия';go('download')"),
-                    ("app-offer","appVersionAvailable='1.0.4';offerApp()"),
+                    ("app-offer","appVersionAvailable='1.0.5';offerApp()"),
                     ("app-decline","modal.querySelector('.actions button').click();appVersionAvailable='';modal.open"),
                     ("tools","go('tool')"),
                     ("installed",demo+"go('home');state.status='running';state.process=true;state.driver='running';state.installed=selected;render();document.querySelector('[data-do=disconnect]').textContent"),

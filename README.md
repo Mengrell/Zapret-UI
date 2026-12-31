@@ -2,18 +2,18 @@
 
 <p align="center">
   Русскоязычный интерфейс для <a href="https://github.com/Flowseal/zapret-discord-youtube">Flowseal / zapret-discord-youtube</a><br>
-  <strong>Zapret UI 1.0.3</strong> · Windows 10 и 11 x64 · WebView2
+  <strong>Zapret UI 1.0.4</strong> · Windows 10 и 11 x64 · WebView2
 </p>
 
 <p align="center">
   <a href="https://github.com/Mengrell/Zapret-UI/releases/latest/download/ZapretUI.exe"><strong>Скачать для Windows 10 и 11 x64</strong></a>
-  · <a href="https://github.com/Mengrell/Zapret-UI/releases/tag/v1.0.3">Что нового в 1.0.3</a>
+  · <a href="https://github.com/Mengrell/Zapret-UI/releases/tag/v1.0.4">Что нового в 1.0.4</a>
   · <a href="https://github.com/Mengrell/Zapret-UI/releases">Все релизы</a>
 </p>
 
 **Zapret UI** позволяет проверить стратегии, выбрать подходящую по пингу, управлять службой и устанавливать обновления из одного окна. В этом репозитории разрабатывается независимая графическая оболочка. Стратегии, скрипты, сетевые компоненты и тесты поставляются в [официальной сборке Flowseal](https://github.com/Flowseal/zapret-discord-youtube/releases/tag/2.0.0).
 
-**Переход с 1.0.1 или 1.0.2.** Откройте **Обновления → Приложение → Проверить** и подтвердите установку. Сразу после обновления окно наследует прежние права. Закройте его и запустите приложение снова, чтобы подтвердить права администратора на весь сеанс.
+**Переход с версий 1.0.1–1.0.3.** Откройте **Обновления → Приложение → Проверить** и подтвердите установку. Если старая версия запрашивает GitHub CLI, скачайте EXE для своей системы из таблицы ниже. Сразу после обновления окно наследует прежние права. Закройте его и запустите приложение снова, чтобы подтвердить права администратора на весь сеанс.
 
 > [!IMPORTANT]
 > **Переход с 1.0.0.** Закройте старое окно, [скачайте ZapretUI.exe](https://github.com/Mengrell/Zapret-UI/releases/latest/download/ZapretUI.exe) и запустите его вручную. Версия 1.0.0 ищет файл по прежнему имени, поэтому этот шаг нужен один раз. Настройки и отчёты сохранятся. Если пользуетесь ярлыком, укажите в нём путь к новому файлу.
@@ -24,10 +24,10 @@
 
 ## Совместимость
 
-| Система | Файл версии 1.0.3 | Статус |
+| Система | Файл версии 1.0.4 | Статус |
 | --- | --- | --- |
-| Windows 10 и 11 x64 | [ZapretUI.exe](https://github.com/Mengrell/Zapret-UI/releases/download/v1.0.3/ZapretUI.exe) | Основная сборка |
-| Windows 7 SP1 x64 | [ZapretUI-Win7.exe](https://github.com/Mengrell/Zapret-UI/releases/download/v1.0.3/ZapretUI-Win7.exe) | Экспериментальная сборка. Запуск на Windows 7 не проверен |
+| Windows 10 и 11 x64 | [ZapretUI.exe](https://github.com/Mengrell/Zapret-UI/releases/download/v1.0.4/ZapretUI.exe) | Основная сборка |
+| Windows 7 SP1 x64 | [ZapretUI-Win7.exe](https://github.com/Mengrell/Zapret-UI/releases/download/v1.0.4/ZapretUI-Win7.exe) | Экспериментальная сборка. Запуск на Windows 7 не проверен |
 
 Выберите один файл для своей системы. Обе сборки используют общий профиль настроек, каждая получает обновления только для своей платформы.
 
