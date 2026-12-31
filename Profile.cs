@@ -32,6 +32,15 @@ internal sealed partial class Project
         }
         foreach (string file in new[] {"Flowseal-LICENSE.txt", "ThirdPartyNotices.txt"})
             if (!File.Exists(PathOf(file))) WriteBytes(file, ResourceBytes(file));
+#if NET6_0
+        if (!File.Exists(PathOf("ThirdPartyNotices.Win7.txt")))
+        {
+            string[] licenses = ["WebView2.LICENSE.txt", "WebView2.NOTICE.txt", "Net6.LICENSE.TXT",
+                "Net6.THIRD-PARTY-NOTICES.TXT", "Desktop6.LICENSE"];
+            Write("ThirdPartyNotices.Win7.txt", string.Join("\n\n",
+                licenses.Select(name => name + "\n" + System.Text.Encoding.UTF8.GetString(ResourceBytes(name)))));
+        }
+#endif
         Directory.CreateDirectory(PathOf(Results));
         TrimReports();
     }

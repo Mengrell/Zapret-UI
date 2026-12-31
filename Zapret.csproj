@@ -1,7 +1,9 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(Win7)' != 'true'">net10.0-windows</TargetFramework>
+    <TargetFramework Condition="'$(Win7)' == 'true'">net6.0-windows</TargetFramework>
+    <LangVersion Condition="'$(Win7)' == 'true'">12.0</LangVersion>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
@@ -13,17 +15,23 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
     <AssemblyName>Zapret</AssemblyName>
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <Product>Zapret UI</Product>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <DefaultItemExcludes>$(DefaultItemExcludes);obj-dev/**;obj/**;tests/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" Condition="'$(Win7)' != 'true'" />
+    <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.1518.46" Condition="'$(Win7)' == 'true'" />
     <EmbeddedResource Include="ui/*" />
     <EmbeddedResource Include="payload/flowseal.zip" LogicalName="Flowseal.zip" />
     <EmbeddedResource Include="Flowseal-LICENSE.txt;ThirdPartyNotices.txt" LogicalName="%(Filename)%(Extension)" />
     <Compile Include="tests/Preview.cs" Condition="'$(Preview)' == 'true'" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Win7)' == 'true'">
+    <EmbeddedResource Include="$(NuGetPackageRoot)microsoft.web.webview2\1.0.1518.46\LICENSE.txt;$(NuGetPackageRoot)microsoft.web.webview2\1.0.1518.46\NOTICE.txt" LogicalName="WebView2.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64\6.0.36\LICENSE.TXT;$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64\6.0.36\THIRD-PARTY-NOTICES.TXT" LogicalName="Net6.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)microsoft.windowsdesktop.app.runtime.win-x64\6.0.36\LICENSE" LogicalName="Desktop6.LICENSE" />
   </ItemGroup>
   <Target Name="SkipWpf" BeforeTargets="ResolveAssemblyReferences">
     <ItemGroup>

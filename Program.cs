@@ -61,6 +61,10 @@ internal sealed partial class MainWindow : Form
     bool busy;
     Release? available;
     AppRelease? appAvailable;
+    long checkedAppAt, checkedFlowAt;
+
+    // Если пользователь только что подтвердил предложение, уже есть свежие метаданные и SHA-256.
+    static bool NeedsRefresh(long checkedAt) => Environment.TickCount64 - checkedAt >= 30_000;
     Action? completeUpdate;
 
     [DllImport("dwmapi.dll")]
@@ -80,7 +84,7 @@ internal sealed partial class MainWindow : Form
         MinimumSize = new Size(Math.Min(area.Width, 820 * DeviceDpi / 96), Math.Min(area.Height, 570 * DeviceDpi / 96));
         Controls.Add(web);
         int dark = 1;
-        DwmSetWindowAttribute(Handle, 20, ref dark, 4);
+        if (OperatingSystem.IsWindowsVersionAtLeast(10)) DwmSetWindowAttribute(Handle, 20, ref dark, 4);
         Shown += Init;
         ConfigurePreview();
         FormClosing += (_, e) =>
@@ -167,6 +171,7 @@ internal sealed partial class MainWindow : Form
             {
                 appAvailable = null;
                 appAvailable = await AppUpdates.Check();
+                checkedAppAt = Environment.TickCount64;
                 Send(new { id, version = appAvailable?.Version });
                 return;
             }
@@ -174,6 +179,7 @@ internal sealed partial class MainWindow : Form
             {
                 available = null;
                 available = await project.Check();
+                checkedFlowAt = Environment.TickCount64;
                 Send(new { id, version = available?.Version });
                 return;
             }
@@ -191,11 +197,12 @@ internal sealed partial class MainWindow : Form
                 case "updateApp":
                     splash = StartSplash(true);
                     var appRelease = appAvailable;
-                    if (appRelease == null || appRelease.Version != Get("version") || appRelease != await AppUpdates.Check())
+                    if (appRelease == null || appRelease.Version != Get("version") ||
+                        (NeedsRefresh(checkedAppAt) && appRelease != await AppUpdates.Check()))
                         throw new InvalidOperationException("Релиз Zapret UI изменился. Повторите проверку.");
                     var progress = new Progress<string>(splash.SetStage);
                     IProgress<int> percent = new Progress<int>(splash.UpdatePercent);
-                    await Task.Run(() => AppRestart.Install(appRelease,progress,percent.Report,available != null));
+                    await Task.Run(() => AppRestart.Install(appRelease,progress,percent.Report,available != null,project.LocalDir));
                     busy = false;
                     Close();
                     return;
@@ -227,7 +234,8 @@ internal sealed partial class MainWindow : Form
                 case "update":
                     splash = StartSplash(false);
                     var release = available;
-                    if (release == null || release.Version != Get("version") || release != await project.Check())
+                    if (release == null || release.Version != Get("version") ||
+                        (NeedsRefresh(checkedFlowAt) && release != await project.Check()))
                         throw new InvalidOperationException("Данные релиза изменились. Повторите проверку.");
                     var downloaded = new Progress<int>(splash.UpdatePercent);
                     var stage = new Progress<string>(splash.SetStage);
@@ -238,7 +246,6 @@ internal sealed partial class MainWindow : Form
                 default: throw new InvalidOperationException("Неизвестная команда.");
             }
             var state = await Task.Run(project.Snapshot);
-            SetCoreVersion(project.Version);
             bool resumeFlow = completeUpdate != null &&
                 Environment.GetEnvironmentVariable("ZAPRET_UI_RESUME_FLOW") == Environment.GetCommandLineArgs().Last();
             Send(new { id, state, message, output, resumeFlow, afterUpdate = completeUpdate != null });

@@ -7,7 +7,7 @@ $current = Join-Path $work 'current'
 New-Item -ItemType Directory -Path $old,$current | Out-Null
 Write-Output $work
 $archive = Join-Path $work 'source.zip'
-git -C $root archive --format=zip -o $archive 5f122130cb2bf100b029e3f2e86d59ff0b0d20fe
+git -C $root archive --format=zip -o $archive v1.0.0
 if ($LASTEXITCODE) {throw 'Cannot export 1.0.0'}
 Expand-Archive -LiteralPath $archive -DestinationPath $old
 Get-ChildItem -LiteralPath $root -File | Where-Object Extension -in '.cs','.csproj','.ico','.txt' | Copy-Item -Destination $current
@@ -25,7 +25,8 @@ foreach ($src in $old,$current) {
     $app=$app.Substring(0,$i)+"        await MainWindow.FetchLocal(endpoint,output,progress); }"+[Environment]::NewLine+$app.Substring($j)
     [IO.File]::WriteAllText("$src\AppUpdates.cs",$app)
     $flow = [IO.File]::ReadAllText("$src\Updates.cs")
-    $i=$flow.IndexOf('        using var request = new HttpRequestMessage')
+    $i=if ($src -eq $current) {$flow.IndexOf('        if (cache != null && digest != null)')}
+       else {$flow.IndexOf('        using var request = new HttpRequestMessage')}
     $j=if ($src -eq $current) {$flow.IndexOf('    internal static async Task<byte[]> ReadLimited(')}
        else {$flow.IndexOf('    internal static Release? ParseRelease(')}
     if ($i -lt 0 -or $j -le $i) {throw 'Unknown Flowseal adapter'}
@@ -38,7 +39,7 @@ foreach ($src in $old,$current) {
 }
 foreach($build in 'legacy','fixed','A','B') {
     $source=if ($build -eq 'legacy') {$old} else {$current}
-    $version=if ($build -in 'legacy','fixed') {'1.0.0'} else {'1.0.1'}
+    $version=if ($build -in 'legacy','fixed') {'1.0.0'} else {'1.0.2'}
     dotnet publish "$source\Zapret.csproj" -c Release -p:Preview=true -p:NuGetAudit=false "-p:Version=$version" "-p:InformationalVersion=$version+$build" -o "$work\$build" --verbosity quiet
     if($LASTEXITCODE) {throw "Build $build failed"}
 }

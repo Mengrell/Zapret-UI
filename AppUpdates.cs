@@ -13,16 +13,28 @@ internal static class AppUpdates
 {
     internal const string Repo = "Mengrell/zapret-ui";
     const string Releases = "repos/" + Repo + "/releases/";
+#if NET6_0
+    internal const string AssetName = "ZapretUI-Win7.exe";
+#else
     internal const string AssetName = "ZapretUI.exe";
+#endif
     internal const string LegacyName = "Zapret-UI.exe";
     const int MaxSize = 200 * 1024 * 1024;
     static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     internal static string Current => typeof(AppUpdates).Assembly.GetName().Version!.ToString(3);
 
+    static readonly Lazy<string> RunningDigest = new(() => FileDigest(Environment.ProcessPath!));
+
     internal static string FileDigest(string path)
     {
         using var file = File.OpenRead(path);
-        return Convert.ToHexString(SHA256.HashData(file));
+        return Digest(file);
+    }
+
+    static string Digest(Stream stream)
+    {
+        using var sha = SHA256.Create();
+        return Convert.ToHexString(sha.ComputeHash(stream));
     }
 
     internal static AppRelease? Parse(byte[] json, string local, bool viaCli, string? localDigest = null)
@@ -45,7 +57,7 @@ internal static class AppUpdates
         {
             if (!asset.TryGetProperty("name", out var name)) continue;
             bool preferred = name.GetString() == AssetName;
-            if (!preferred && name.GetString() != LegacyName) continue;
+            if (!preferred && (AssetName != "ZapretUI.exe" || name.GetString() != LegacyName)) continue;
             if (!asset.TryGetProperty("state", out var state) || state.GetString() != "uploaded" ||
                 !asset.TryGetProperty("digest", out var hash) || hash.ValueKind != JsonValueKind.String ||
                 !Regex.IsMatch(hash.GetString()!, @"\Asha256:[a-fA-F0-9]{64}\z") ||
@@ -58,7 +70,7 @@ internal static class AppUpdates
             if (preferred || selected == null) selected = new(version.ToString(3), id, size, digest, viaCli);
         }
         if (selected == null) throw new InvalidDataException($"В релизе {tag} отсутствует {AssetName}.");
-        if (version == installed && selected.Digest.Equals(localDigest ?? FileDigest(Environment.ProcessPath!),
+        if (version == installed && selected.Digest.Equals(localDigest ?? RunningDigest.Value,
             StringComparison.OrdinalIgnoreCase)) return null;
         return selected;
     }
@@ -83,9 +95,15 @@ internal static class AppUpdates
         return await Task.Run(() => Parse(buffer.ToArray(), local ?? Current, viaCli));
     }
 
-    static async Task Fetch(string endpoint, bool viaCli, Stream output, long limit, Action<int>? progress, CancellationToken ct)
+    static async Task Fetch(string endpoint, bool viaCli, Stream output, long limit, Action<int>? progress, CancellationToken ct, string? cache = null, string? digest = null)
     {
         string accept = endpoint == "latest" ? "application/vnd.github+json" : "application/octet-stream";
+        if (!viaCli && cache != null && digest != null)
+        {
+            await ReleaseTransfer.Copy(Http,"https://api.github.com/" + Releases + endpoint,
+                cache,digest,limit,output,progress,ct);
+            return;
+        }
         async Task Copy(Stream input)
         {
             var bytes = new byte[81920];
@@ -136,24 +154,22 @@ internal static class AppUpdates
         finally { if (!process.HasExited) process.Kill(); }
     }
 
-    internal static async Task Download(AppRelease release, string stage, Action<int>? progress)
+    internal static async Task Download(AppRelease release, string stage, Action<int>? progress, string cache)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(6));
         using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
         {
-            await Fetch("assets/" + release.AssetId, release.Private, output, release.Size, progress, timeout.Token);
+            await Fetch("assets/" + release.AssetId, release.Private, output, release.Size, progress, timeout.Token, cache, release.Digest);
             output.Flush(true);
         }
-        // Версию файла в Windows читаем после закрытия потока записи.
-        using var input = File.OpenRead(stage);
-        Validate(input, release);
+        // Размер, хеш и версию временного файла проверяет AppRestart.Replace до замены.
     }
 
     internal static void ValidateBytes(FileStream file, AppRelease release)
     {
         file.Position = 0;
         if (file.Length != release.Size ||
-            !Convert.ToHexString(SHA256.HashData(file)).Equals(release.Digest,StringComparison.OrdinalIgnoreCase))
+            !Digest(file).Equals(release.Digest,StringComparison.OrdinalIgnoreCase))
             throw new InvalidDataException("Размер или SHA-256 файла Zapret UI не совпадает. Установка отменена.");
     }
 

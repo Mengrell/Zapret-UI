@@ -17,11 +17,14 @@ aside{width:218px;background:#12161c;flex-shrink:0;border-right:1px solid #22273
 nav,.foot{display:grid;gap:5px}
 nav button,.foot button{padding:0 14px;height:44px;color:#a6b0bf;justify-content:flex-start;gap:13px;font-size:14px}
 nav button:hover,.foot button:hover,.icon:hover,.ghost:hover{color:white;background:var(--hover)}
-nav button.active{color:var(--accent);background:#1a322f;font-weight:600}
-nav button i{margin-left:auto}
+nav button[aria-current]{color:var(--accent);background:#1a322f;font-weight:600}
+.foot button[aria-current]{background:#1a322f;color:#e3f7f1;font-weight:600}
+.foot button.has-update{position:relative;color:var(--accent)}
+.foot .has-update svg{filter:drop-shadow(0 0 5px #64edc46b)}
+.foot .has-update::after{content:"";position:absolute;right:14px;width:7px;height:7px;border-radius:50%;background:currentColor;box-shadow:0 0 8px #64edc46b}
 .foot{margin-top:auto}
 .foot button{height:37px;font-size:13px}
-.version{display:flex;align-items:center;justify-content:space-between;gap:6px;margin:14px 12px 0;border-top:1px solid var(--line);padding:20px 0 4px;font-size:13px;color:var(--muted)}
+.foot hr{height:1px;border:0;background:var(--line);margin:0 12px 10px}
 .tag{font-variant-numeric:tabular-nums;border:1px solid #32423f;border-radius:6px;padding:2px 7px;color:#83d7be;font-size:11px;letter-spacing:.2px;background:#192925}
 main{flex:1;min-width:0;overflow:auto;padding:28px clamp(20px,3vw,48px) 32px;scrollbar-width:thin;scrollbar-color:#333b48 transparent}
 header,#content{max-width:1120px;margin:auto}
@@ -149,7 +152,7 @@ dialog form>small{display:block;margin-top:13px;line-height:1.5}
 aside{width:184px;padding-inline:10px}.card{padding:0 17px}.cols{grid-template-columns:1.1fr 1fr}
 :root{--gap:14px}.row{gap:10px}.status .row{font-size:12px}.hero{padding:24px}
 h2{font-size:16px}.status .row svg{display:none}}
-@media (max-width:880px){aside{width:74px}.foot button,nav button{font-size:0;gap:0;justify-content:center}.version{flex-direction:column;font-size:10px;margin-inline:0}.tag{font-size:10px;padding:2px 4px}}
+@media (max-width:880px){aside{width:74px}.foot button,nav button{font-size:0;gap:0;justify-content:center}.foot hr{margin-inline:0}.foot .has-update::after{right:4px;top:5px;width:6px;height:6px}.tag{font-size:10px;padding:2px 4px}}
 @media (max-width:680px){.cols{grid-template-columns:1fr}.hero canvas{opacity:.4}main{padding:18px 14px}.hero{padding:20px}.row{flex-wrap:wrap}.row p{font-size:12px}.row .desc{min-width:110px}header small{display:none}}
 @media (max-height:680px){main{padding-block:18px}header{margin-bottom:16px}.hero{padding-block:20px}.quick .row{min-height:64px}.row{padding-block:10px}.status .row{min-height:48px}.heading{padding-top:16px}}
 
@@ -177,7 +180,6 @@ input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px;flex-shri
   main:has(.ratings) .quick .row{min-height:66px;padding-block:9px}
   main:has(.ratings) .status .row{min-height:49px;padding-block:10px}
 }
-.app-updates #appUpdate{border-bottom:1px solid var(--line)}
 .app-updates+.card .heading,.app-updates .heading{padding-bottom:6px}
 .app-updates+.card .row,.app-updates .row{min-height:64px;padding-block:12px}
 

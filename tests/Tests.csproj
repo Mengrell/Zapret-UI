@@ -8,7 +8,7 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../AppUpdates.cs;../AppRestart.cs;../Project.cs;../Strategies.cs;../Commands.cs;../Updates.cs;../Reports.cs;../Profile.cs;../Tools.cs;Tests.cs" />
+    <Compile Include="../AppUpdates.cs;../ReleaseTransfer.cs;../AppRestart.cs;../Project.cs;../Strategies.cs;../Commands.cs;../Updates.cs;../Reports.cs;../Profile.cs;../Tools.cs;Tests.cs" />
     <EmbeddedResource Include="../payload/flowseal.zip" LogicalName="Flowseal.zip" />
     <EmbeddedResource Include="../Flowseal-LICENSE.txt;../ThirdPartyNotices.txt" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>

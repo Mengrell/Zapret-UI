@@ -9,7 +9,6 @@ internal sealed partial class MainWindow
     static readonly Color FrameLine = Color.FromArgb(38, 45, 54);
     readonly CaptionButton minimize = new(false), close = new(true);
     readonly ToolTip windowTips = new() { InitialDelay = 450, ReshowDelay = 150 };
-    string coreVersion = "";
     bool frameReady, dialogOpen;
     static readonly Color DialogShade = Color.FromArgb(181,4,7,12); // Цвет и прозрачность должны совпадать с dialog::backdrop в ui/style.css.
     void SetDialogOpen(bool open)
@@ -40,7 +39,6 @@ internal sealed partial class MainWindow
         frameReady = true;
         ScaleFrame();
         DpiChanged += (_, _) => ScaleFrame();
-        SetCoreVersion(project.Version);
     }
 
     void ScaleFrame()
@@ -49,13 +47,6 @@ internal sealed partial class MainWindow
         PerformLayout();
         UpdateCorners();
         Invalidate();
-    }
-
-    void SetCoreVersion(string version)
-    {
-        if (coreVersion == version) return;
-        coreVersion = version;
-        Invalidate(new Rectangle(0,0,Width,TitleHeight));
     }
 
     protected override void OnLayout(LayoutEventArgs e)
@@ -91,17 +82,21 @@ internal sealed partial class MainWindow
         const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding |
             TextFormatFlags.SingleLine | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix;
         using var nameFont = new Font("Segoe UI",Px(15),FontStyle.Bold,GraphicsUnit.Pixel);
-        using var versionFont = new Font("Segoe UI",Px(12),FontStyle.Regular,GraphicsUnit.Pixel);
+        using var versionFont = new Font("Segoe UI",Px(11),FontStyle.Regular,GraphicsUnit.Pixel);
         int start = Px(53);
         int labelWidth = TextRenderer.MeasureText(g,Text,nameFont,new Size(Px(300),TitleHeight),
             flags & ~TextFormatFlags.EndEllipsis).Width + Px(2);
         TextRenderer.DrawText(g,Text,nameFont,new Rectangle(start,0,labelWidth,TitleHeight),
             Color.FromArgb(240,245,249),flags);
-        if (coreVersion.Length == 0) return;
-        int split = start + labelWidth + Px(13);
-        g.DrawLine(separator,split,Px(15),split,Px(33));
-        TextRenderer.DrawText(g,"Ядро v" + coreVersion,versionFont,
-            new Rectangle(split+Px(14),0,Px(180),TitleHeight),Color.FromArgb(157,175,192),flags);
+        string version = "v" + AppUpdates.Current;
+        int width = TextRenderer.MeasureText(g,version,versionFont,new Size(Px(180),TitleHeight),flags).Width + Px(16);
+        var badge = new Rectangle(start + labelWidth + Px(11), (TitleHeight-Px(22))/2, width, Px(22));
+        using var tint = new SolidBrush(Color.FromArgb(25,41,37));
+        using var edge = new Pen(Color.FromArgb(50,66,63));
+        g.SmoothingMode = SmoothingMode.AntiAlias;
+        g.FillRoundedRectangle(tint,badge,new Size(Px(12),Px(12)));
+        g.DrawRoundedRectangle(edge,badge,new Size(Px(12),Px(12)));
+        TextRenderer.DrawText(g,version,versionFont,badge,Color.FromArgb(131,215,190),flags | TextFormatFlags.HorizontalCenter);
     }
 
     const int HtCaption = 2;
@@ -170,13 +165,13 @@ internal sealed partial class MainWindow
         if (m.Msg == WmNcHitTest && frameReady && WindowState == FormWindowState.Normal)
         {
             var pt = PointToClient(new Point(unchecked((int)m.LParam)));
-            m.Result = FrameHit(pt);
+            m.Result = (IntPtr)FrameHit(pt);
             return;
         }
-        if ((m.Msg == WmNcLeftDoubleClick && m.WParam == HtCaption) ||
+        if ((m.Msg == WmNcLeftDoubleClick && m.WParam == (IntPtr)HtCaption) ||
             (m.Msg == WmSysCommand && ((long)m.WParam & 0xFFF0) == ScMaximize))
         {
-            m.Result = 0;
+            m.Result = IntPtr.Zero;
             return;
         }
         base.WndProc(ref m);

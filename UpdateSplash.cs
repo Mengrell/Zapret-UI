@@ -22,7 +22,11 @@ internal sealed class UpdateSplash : Form
         StartPosition = FormStartPosition.Manual;
         Location = main.Location;
         _ = Handle;
+#if NET6_0
+        logo = main.Icon == null ? null : new Icon(main.Icon,Px(48),Px(48));
+#else
         logo = System.Drawing.Icon.ExtractIcon(Application.ExecutablePath,0,Px(48));
+#endif
         Disposed += (_,_) => logo?.Dispose();
         ClientSize = new Size(Px(392),Px(240));
         var area = Screen.FromControl(main).WorkingArea;

@@ -16,8 +16,15 @@ internal sealed partial class Project
     const string Repo = "Flowseal/zapret-discord-youtube";
     const string Raw = "https://raw.githubusercontent.com/" + Repo + "/refs/heads/main/.service/";
     static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(60) };
-    static async Task<byte[]> Download(string url, int limit, IProgress<int>? progress = null)
+    static async Task<byte[]> Download(string url, int limit, IProgress<int>? progress = null, string? cache = null, string? digest = null)
     {
+        if (cache != null && digest != null)
+        {
+            using var timeoutCache = new CancellationTokenSource(TimeSpan.FromMinutes(6));
+            using var output = new MemoryStream(limit);
+            await ReleaseTransfer.Copy(Http,url,cache,digest,limit,output,n => progress?.Report(n),timeoutCache.Token);
+            return output.ToArray();
+        }
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
         request.Headers.UserAgent.ParseAdd("Zapret-Desktop/1.0");
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(60));
@@ -74,10 +81,12 @@ internal sealed partial class Project
     internal async Task Update(Release release, IProgress<int> progress, IProgress<string> stage)
     {
         RequireStopped();
-        byte[] zip = await Download(release.Url, (int)release.Size,progress);
+        string cache = Path.Combine(LocalDir,"updates","flow");
+        byte[] zip = await Download(release.Url, (int)release.Size,progress,cache,release.Digest);
         stage.Report("Проверяем и устанавливаем файлы…");
         RequireStopped();
         Apply(release, zip);
+        ReleaseTransfer.Remove(Path.Combine(cache,release.Digest+".part"));
     }
     internal void Apply(Release release, byte[] bytes, bool fresh = false)
     {
@@ -97,7 +106,12 @@ internal sealed partial class Project
                 throw new InvalidDataException("Недопустимый файл в архиве релиза.");
             using var input = entry.Open();
             var buffer = new byte[entry.Length];
-            input.ReadExactly(buffer);
+            for (int read = 0; read < buffer.Length;)
+            {
+                int n = input.Read(buffer, read, buffer.Length - read);
+                if (n == 0) throw new InvalidDataException("Запись в архиве обрывается.");
+                read += n;
+            }
             entries.Add(file, buffer);
         }
         if (!entries.TryGetValue("service.bat", out var bat) || !entries.ContainsKey("general.bat") || !entries.ContainsKey("bin/winws2.exe")
@@ -123,10 +137,16 @@ internal sealed partial class Project
         var replaced = new Stack<string>();
         try
         {
-            foreach (var file in entries.Keys)
+            foreach (var file in entries.Keys.ToArray())
             {
                 var source = PathOf(file);
                 if (!File.Exists(source)) continue;
+                if (new FileInfo(source).Length == entries[file].Length &&
+                    File.ReadAllBytes(source).AsSpan().SequenceEqual(entries[file]))
+                {
+                    entries.Remove(file);
+                    continue;
+                }
                 var copy = Path.Combine(backup, file);
                 Directory.CreateDirectory(Path.GetDirectoryName(copy)!);
                 File.Copy(source, copy);
@@ -157,10 +177,26 @@ internal sealed partial class Project
         }
     }
 
+    static bool IsNetwork(string row)
+    {
+#if NET6_0
+        string[] fields = row.Split('/');
+        if (fields.Length != 2 || !IPAddress.TryParse(fields[0], out var address) ||
+            !byte.TryParse(fields[1],out var bits)) return false;
+        var bytes = address.GetAddressBytes();
+        if (bits > bytes.Length * 8) return false;
+        for (int i = bits; i < bytes.Length * 8; i++)
+            if ((bytes[i / 8] & (128 >> (i % 8))) != 0) return false;
+        return true;
+#else
+        return IPNetwork.TryParse(row, out _);
+#endif
+    }
+
     internal static void ValidateIps(string list)
     {
         var rows = list.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-        if (rows.Length == 0 || !rows.All(row => IPNetwork.TryParse(row, out _) || IPAddress.TryParse(row, out _)))
+        if (rows.Length == 0 || !rows.All(row => IsNetwork(row) || IPAddress.TryParse(row, out _)))
             throw new InvalidDataException("Получен некорректный список IPSet. Текущий список сохранён.");
     }
     internal async Task UpdateIps()

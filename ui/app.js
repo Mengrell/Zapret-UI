@@ -9,7 +9,7 @@ const paths = {
  github:'M9 22v-4c-4 1.5-4-2-6-2.5m12 6.5v-3.5c0-1-.2-1.6-.8-2.2 3.8-.4 6.8-1.8 6.8-7a5.4 5.4 0 0 0-1.5-3.8A5 5 0 0 0 19 2s-1-.3-4 1.4a12 12 0 0 0-6 0C6 1.7 5 2 5 2a5 5 0 0 0-.5 3.5A5.4 5.4 0 0 0 3 9.3c0 5.2 3 6.6 6.8 7-.5.5-.8 1.1-.8 2.2',
  refresh:'M20 11a8 8 0 0 0-14-4L3 10m0-6v6h6m-5 3a8 8 0 0 0 14 4l3-3m-6 0h6v6',
  right:'m9 6 6 6-6 6',close:'M6 6l12 12M6 18 18 6',plus:'M12 5v14M5 12h14',
- power:'M12 2v10M6 5a9 9 0 1 0 12 0',play:'m6 4 14 8-14 8Z',stop:'M5 5h14v14H5Z',
+ power:'M12 2v10M6 5a9 9 0 1 0 12 0',play:'m6 4 14 8-14 8Z',
  game:'M8 6h8c3 0 4 2 5 7l1 4c.4 3-2.5 4-4 2l-3-3H9l-3 3c-1.5 2-4.4 1-4-2l1-4c1-5 2-7 5-7ZM6 11h4M8 9v4m7-1h.1m2-2h.1',
  globe:'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM2 12h20M12 2c-6 5-6 15 0 20 6-5 6-15 0-20Z',
  yt:'M3 7q0-2 3-2h12q3 0 3 2v10q0 2-3 2H6q-3 0-3-2ZM10 9l5 3-5 3Z',
@@ -21,7 +21,7 @@ const paths = {
  trash:'M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6',
  arrow:'M5 19 19 5M6 5h13v13'
 };
-const icon=(name,size=19)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[name]}"/></svg>`;
+const icon=(name,size=19)=>`<svg aria-hidden="true" width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${name==='stop'?'<rect x="4" y="4" width="16" height="16" rx="3" fill="currentColor" stroke="none"/>':`<path d="${paths[name]}"/>`}</svg>`;
 const esc=value=>String(value).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pages={home:'Обзор',tune:'Настройки',download:'Обновления',tool:'Инструменты'};
 const games={disabled:'Выключен',all:'TCP и UDP',tcp:'Только TCP',udp:'Только UDP'};
@@ -108,9 +108,9 @@ function appOfferLabel(){
 function updateCards(){
   const confirmation='Установка требует подтверждения.';
   const panel=(type,title,description,action,color)=>`<section class="card release">${row(type,esc(title),description,btn(action,'Обновить','download','primary'),color)}</section>`;
-  return (appVersionAvailable ? panel('layers','Zapret UI · '+appOfferLabel(),confirmation+
+  return (appVersionAvailable && !appChecking ? panel('layers','Zapret UI · '+appOfferLabel(),confirmation+
     ' Перезапустится только окно приложения. Служба продолжит работать.','offerApp','purple') : '')+
-    (nextVersion ? panel('download','Компоненты Flowseal · Zapret '+nextVersion,confirmation,'offer','mint') : '');
+    (nextVersion && !checking ? panel('download','Компоненты Flowseal · Zapret '+nextVersion,confirmation+' Перед установкой остановите службу и закройте стратегии.','offer','mint') : '');
 }
 function externalRows(){
   return (state.external||[]).map((proc,i)=>`<section class="card external">${row('terminal',
@@ -128,7 +128,7 @@ function home(){
   const controls=manageable ? (present?toggle+remove:install) : btn('refresh','Проверить статус','refresh');
   return `<section class="hero">
     <canvas id="art" aria-hidden="true"></canvas>
-    <div class="label">${icon('layers',17)} Управление службой</div>
+    <div class="label">${icon('layers',17)} Управление службой <span class="tag">Ядро v${esc(state.version)}</span></div>
     <div class="headline"><i class="${running?'on':''}"></i>${statuses[state.status]}</div>
     ${present?`<p style="margin:-11px 0 18px">Стратегия службы · ${esc(state.installed||'Не определена')}</p>`:''}
     ${present?'':'<p class="strategy-label">Стратегия запуска</p>'}
@@ -138,47 +138,53 @@ function home(){
     </section>
     ${externalRows()}
     ${ranking()}
-    <div class="cols">${card('Быстрые настройки',filterRows(),btn('go-tune','Все '+icon('right',14),'','text'),'quick')}${components()}</div>
-    <div id="offers">${updateCards()}</div>`;
+    <div class="cols">${card('Быстрые настройки',filterRows(),btn('go-tune','Все '+icon('right',14),'','text'),'quick')}${components()}</div>`;
 }
 const autoRow=()=>row('refresh','Автопроверка Zapret','При запуске приложения и стратегий',`<button class="switch" data-do="auto" role="switch" aria-label="Автопроверка обновлений" aria-checked="${state.auto}"></button>`,'mint');
 function settings(){
-  return card('Фильтры',filterRows()+autoRow())+
+  return card('Фильтры',filterRows())+
     card('Активные файлы UDP',row('layers','Discord UDP',esc(state.discord||'Не определён'),btn('fake-DISCORD','Заменить'),'blue')+
         row('game','GameFilter UDP',esc(state.games||'Не определён'),btn('fake-GAME','Заменить'),'purple'))+
     card('Пользовательские списки',state.lists.map((file,i)=>row('file',['Домены для обработки','Исключённые домены','Исключённые IP-адреса'][i],esc(file),btn('list-'+i,'Открыть','arrow'))).join(''));
 }
-function appUpdateRow(){
-  const button=appChecking?'':appVersionAvailable?
-    btn('offerApp','Обновить','download','primary'):
-    btn('checkApp','Проверить','refresh','primary');
-  return row('layers','Zapret UI '+esc(state.appVersion),esc(appChecking?'Проверяем GitHub…':appInfo),button,'purple');
-}
 function updates(){
-  return card('Приложение',
-    `<div id="appUpdate">${appUpdateRow()}</div>`+
+  return `<div id="offers">${updateCards()}</div>`+
+    card('Приложение',
+    row('layers','Zapret UI '+esc(state.appVersion),esc(appChecking?'Проверяем GitHub…':appInfo),
+      appChecking?'':btn('checkApp','Проверить','refresh',appVersionAvailable?'secondary':'primary'),'purple')+
     row('refresh','Автопроверка Zapret UI','При запуске приложения',
       `<button class="switch" data-do="autoApp" role="switch" aria-label="Автопроверка Zapret UI" aria-checked="${state.autoApp}"></button>`,'purple'),
     btn('open-ui-releases','Релизы на GitHub','arrow','text'),'app-updates')+
     card('Компоненты Flowseal',
-    row('download','Zapret '+esc(state.version),esc(checking?'Проверяем GitHub…':checkInfo),checking?'':nextVersion?btn('offer','Обновить до '+esc(nextVersion),'download','primary'):btn('check','Проверить','refresh','primary'),'mint')+
-    autoRow(),btn('open-releases','Релизы на GitHub','arrow','text'))+
-    card('Сетевые списки',row('globe','IPSet','Загрузить актуальный список адресов из репозитория',btn('ips','Обновить','download'),'blue')+
-    row('file','Системный файл hosts','Сверить записи и открыть новые данные для ручного переноса',btn('hosts','Проверить','refresh'),'purple'));
+    row('download','Zapret '+esc(state.version),esc(checking?'Проверяем GitHub…':checkInfo),checking?'':btn('check','Проверить','refresh',nextVersion?'secondary':'primary'),'mint')+
+    autoRow(),btn('open-releases','Релизы на GitHub','arrow','text'));
 }
 function tools(){
   return card('Диагностика и тесты',(lastOutput?row('file',lastTitle,'Последний запуск в этом сеансе',btn('last','Посмотреть')):'')+row('pulse','Диагностика','Проверить службы Windows и возможные конфликты',btn('diagnostics','Запустить','play'),'mint')+
     row('layers','Тестирование стратегий','Стандартный тест с пингом или проверка DPI',btn('tests','Запустить','play'),'purple')+
     row('folder','Результаты тестов',`Сохранено отчётов — ${state.reports.count} из ${state.reportLimit}`,btn('open-results','Открыть','arrow'),'blue'))+
+    card('Сетевые списки',row('globe','IPSet','Загрузить актуальный список адресов из репозитория',btn('ips','Обновить','download'),'blue')+
+    row('file','Системный файл hosts','Сверить записи и открыть новые данные для ручного переноса',btn('hosts','Проверить','refresh'),'purple'))+
     components();
+}
+function pageButton(key,size){
+  return `<button title="${pages[key]}" data-do="go-${key}" ${key===page?'aria-current="page"':''}>${icon(key,size)}${pages[key]}</button>`;
+}
+function markUpdates(){
+  const tab=document.querySelector('#foot [data-do="go-download"]');
+  const available=[appVersionAvailable&&'Zapret UI',nextVersion&&'Flowseal'].filter(Boolean);
+  tab.classList.toggle('has-update',available.length>0);
+  tab.title=available.length?'Доступно обновление для '+available.join(' и '):pages.download;
+  tab.setAttribute('aria-label',available.length?pages.download+'. '+tab.title:pages.download);
 }
 function render(){
   if(!state)return;
   watch?.disconnect();
-  $('nav').innerHTML=Object.entries(pages).map(([key,name])=>`<button title="${name}" data-do="go-${key}" class="${key===page?'active':''}">${icon(key)}${name}${key==='download'&&(nextVersion||appVersionAvailable)?'<i class="on"></i>':''}</button>`).join('');
-  $('foot').innerHTML=`<button data-do="open-folder" title="Локальная папка">${icon('folder',17)}Локальная папка</button><button data-do="open-repo" title="GitHub">${icon('github',17)}GitHub</button><div class="version" title="Версия приложения Zapret UI"><span>Zapret UI</span><span class="tag">v${esc(state.appVersion)}</span></div>`;
+  $('nav').innerHTML=['home','tune','tool'].map(key=>pageButton(key,19)).join('');
+  $('foot').innerHTML=`<hr><button data-do="open-repo" title="GitHub">${icon('github',17)}GitHub</button>${pageButton('download',17)}<button data-do="open-folder" title="Локальная папка">${icon('folder',17)}Локальная папка</button>`;
+  markUpdates();
   $('title').textContent=pages[page];
-  $('refresh').innerHTML=`<small>Обновлено в ${stamp}</small><button class="icon" data-do="refresh" title="Обновить состояние" aria-label="Обновить состояние">${icon('refresh',16)}</button>`;
+  $('refresh').innerHTML=page==='home'?`<small>Обновлено в ${stamp}</small><button class="icon" data-do="refresh" title="Обновить состояние" aria-label="Обновить состояние">${icon('refresh',16)}</button>`:'';
   $('content').innerHTML=({home,tune:settings,download:updates,tool:tools})[page]();
   if($('strategy')) $('strategy').onchange=e=>{
     selected=e.target.value;
@@ -194,7 +200,7 @@ function accept(data){
 }
 function dialog(title,body,ok,submit,danger=false,cancel='Отмена'){
   modal.innerHTML=`<form><div class="heading"><h2>${esc(title)}</h2>${btn('close','','close','icon')}</div>${body}
-    <div id="error" role="alert"></div><div class="actions">${btn('close',cancel)}<button type="submit" class="primary ${danger?'danger':''}">${esc(ok)}</button></div></form>`;
+    <div id="error" role="alert"></div><div class="actions">${btn('close',cancel)}<button type="submit" class="primary ${danger?'danger':''}">${ok==='Остановить'?icon('stop',16):''}${esc(ok)}</button></div></form>`;
   modal.querySelector('form').onsubmit=e=>{e.preventDefault();submit()};
   if(!modal.open)modal.showModal();
 }
@@ -208,6 +214,7 @@ function working(text){
 modal.oncancel=e=>{if(waiting)e.preventDefault()};
 function showPending(){
   if(waiting||modal.open)return;
+  if(page!=='download')pendingUpdate=pendingApp=false;
   if(pendingUpdate&&nextVersion)offer();
   else if(pendingApp&&appVersionAvailable)offerApp();
   else notifyList();
@@ -273,29 +280,26 @@ function offerApp(){
 async function checkApp(auto=false){
   if(appChecking)return;
   appChecking=true;
-  if($('appUpdate'))$('appUpdate').innerHTML=appUpdateRow();
+  refreshOffers();
   try{
     const result=await call('checkApp');
     appVersionAvailable=result.version||'';
     appInfo=appVersionAvailable?appOfferLabel()+' доступна для установки':'Установлена последняя версия';
-    if(appVersionAvailable)offerApp();
-    else if(!auto)toast('Zapret UI · '+appInfo);
+    if(!auto && page==='download'){
+      if(appVersionAvailable)offerApp();else toast('Zapret UI · '+appInfo);
+    }
   }catch(e){
     appVersionAvailable='';
     appInfo=e.message;
     if(!auto)toast(e.message,true);
   }finally{
     appChecking=false;
-    if($('appUpdate'))$('appUpdate').innerHTML=appUpdateRow();
     refreshOffers();
   }
 }
 function refreshOffers(){
-  if($('offers'))$('offers').innerHTML=updateCards();
-  const tab=document.querySelector('[data-do="go-download"]');
-  if(!tab)return;
-  tab.querySelector('i')?.remove();
-  if(nextVersion||appVersionAvailable)tab.insertAdjacentHTML('beforeend','<i class="on"></i>');
+  if(page==='download')$('content').innerHTML=updates();
+  markUpdates();
 }
 function offer(){
   if(!nextVersion)return;
@@ -303,7 +307,7 @@ function offer(){
   pendingUpdate=false;
   const active=!['stopped','absent'].includes(state.status)||state.process||state.external?.length;
   if(active){
-    dialog('Обновить Zapret до '+nextVersion+'?','<p>Сначала остановите службу на экране «Обзор» и закройте запущенные стратегии. Затем нажмите «Обновить» на плашке Flowseal.</p>','Да, к обзору',()=>{modal.close();go('home')},false,'Нет');
+    dialog('Обновить Zapret до '+nextVersion+'?','<p>Сначала остановите службу на экране «Обзор» и закройте запущенные стратегии. Затем вернитесь в «Обновления» и нажмите «Обновить» на плашке Flowseal.</p>','Да, к обзору',()=>{modal.close();go('home')},false,'Нет');
     return;
   }
   confirmAction('Обновить Zapret?',`Доступна стабильная версия ${nextVersion}. Сейчас установлена ${state.version}.\n\nСкачать и установить обновление из GitHub? Настройки и пользовательские списки сохранятся. Службу потребуется переустановить.`,'Да, обновить','update',{version:nextVersion},false,'Нет');
@@ -311,19 +315,20 @@ function offer(){
 async function check(auto=false){
   if(checking)return;
   checking=true;
-  if(page==='download')render();
+  refreshOffers();
   try{
     const result=await call('check');
     nextVersion=result.version||'';
     checkInfo=nextVersion?'Доступна версия '+nextVersion:'Установлена последняя версия';
-    if(nextVersion)offer();else if(!auto)toast(checkInfo);
+    if(!auto && page==='download'){
+      if(nextVersion)offer();else toast(checkInfo);
+    }
   }catch(e){
     nextVersion='';checkInfo=e.message;
     if(!auto)toast(e.message,true);
   }finally{
     checking=false;
-    if(page==='download')render();
-    else refreshOffers();
+    refreshOffers();
   }
 }
 function go(key){page=key;render();document.querySelector('main').scrollTop=0}

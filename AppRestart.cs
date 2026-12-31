@@ -14,8 +14,12 @@ internal static class AppRestart
         return EventWaitHandle.TryOpenExisting(EventName(id),out var signal) ? signal : null;
     }
 
-    internal static Task Install(AppRelease release, IProgress<string> progress, Action<int> percent, bool recheckFlow) =>
-        StageAndRestart(release, progress, stage => AppUpdates.Download(release,stage,percent), recheckFlow);
+    internal static async Task Install(AppRelease release, IProgress<string> progress, Action<int> percent, bool recheckFlow, string localDir)
+    {
+        string cache = Path.Combine(localDir, "updates", "ui");
+        await StageAndRestart(release, progress, stage => AppUpdates.Download(release,stage,percent,cache), recheckFlow);
+        ReleaseTransfer.Remove(Path.Combine(cache,release.Digest+".part"));
+    }
 
     internal static async Task StageAndRestart(AppRelease release, IProgress<string> progress, Func<string,Task> stageFile, bool recheckFlow = false)
     {

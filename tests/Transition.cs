@@ -47,7 +47,9 @@ internal sealed partial class MainWindow
                 if (!legacy && !replaced && here!=HashOf(Local("A.exe"))) throw new Exception("Incorrect binary");
                 async Task Flow()
                 {
-                    await Js("if (!modal.open) document.querySelector('#offers [data-do=offer]').click()");
+                    await Js("if(page!=='download')document.querySelector('[data-do=go-download]').click()");
+                    await Expect("!modal.open && document.querySelector('#offers [data-do=offer]')");
+                    await Js("document.querySelector('#offers [data-do=offer]').click()");
                     await Expect("modal.open && modal.innerText.includes('Обновить Zapret?')");
                     await Js("modal.querySelector('form').requestSubmit()");
                     await Expect("!waiting && !nextVersion && state.version==='2.1.0'");
@@ -57,7 +59,7 @@ internal sealed partial class MainWindow
                 {
                     if(!flowFirst)
                     {
-                        await Expect("nextVersion==='2.1.0'");
+                        await Expect("nextVersion==='2.1.0' && page==='home' && !modal.open && !document.querySelector('#offers') && document.querySelector('#foot .has-update')");
                         await Flow();
                     }
                     await Js("go('download');document.querySelector('[data-do=checkApp]').click()");
@@ -79,10 +81,12 @@ internal sealed partial class MainWindow
                     await Js("modal.close();go('home')");
                 }
                 await Js("go('download');document.querySelector('[data-do=checkApp]').click()");
-                await Expect("!appChecking && modal.open && appVersionAvailable==='1.0.1'");
+                await Expect("!appChecking && modal.open && appVersionAvailable==='1.0.2'");
                 if(!legacy)
                 {
                     await Js("modal.close();go('home')");
+                    await Expect("!document.querySelector('#offers') && document.querySelector('#foot .has-update')");
+                    await Js("document.querySelector('#foot [data-do=go-download]').click()");
                     await Expect("document.querySelectorAll('#offers .release').length===2");
                     if(flowFirst) await Flow();
                     await Js("document.querySelector('#offers [data-do=offerApp]').click()");
@@ -119,13 +123,15 @@ internal sealed partial class MainWindow
         {
             checks++;
             await output.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new {
-                tag_name="v1.0.1",draft=false,prerelease=false,
+                tag_name="v1.0.2",draft=false,prerelease=false,
                 assets=new[] { new {name="Zapret-UI.exe",id=11,state="uploaded",digest,size},
                                new {name="ZapretUI.exe",id=12,state="uploaded",digest,size} }
             }));
             return;
         }
         bool original=System.Diagnostics.FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion!.Contains("+legacy");
+        if (!original && checks != (AppUpdates.Current=="1.0.0" ? 1 : 2))
+            throw new Exception("Repeated metadata check on confirmation");
         if(endpoint!=(original?"assets/11":"assets/12")) throw new Exception("Unexpected asset");
         using var source=File.OpenRead(file);
         var buffer=new byte[512*1024];

@@ -96,8 +96,55 @@ using(var download=new MemoryStream(streamData))
         && chunks.SequenceEqual(new[]{32,65,98,100}),"Flowseal progress tracks bytes");
 try {await Project.ReadLimited(new MemoryStream(streamData),99999,null,default);throw new Exception("Oversized input");}
 catch(InvalidDataException){assertions++;}
+// Имитируем ответы GitHub локально, в том числе разрыв и сервер без поддержки Range.
+var payload = new byte[13*1024*1024+53];
+new Random(73).NextBytes(payload);
+string digest = Convert.ToHexString(SHA256.HashData(payload));
+string cacheDirectory = p.PathOf("updates/test");
+string part = Path.Combine(cacheDirectory,digest+".part");
+var server = new MockAssets(payload);
+using var http = new HttpClient(server);
+var percents = new List<int>();
+async Task Transfer()
+{
+    percents.Clear();
+    using var output = new MemoryStream();
+    await ReleaseTransfer.Copy(http,"https://example.test/asset",cacheDirectory,digest,payload.Length,output,percents.Add,default);
+    Assert(output.ToArray().AsSpan().SequenceEqual(payload),"complete download with expected bytes");
+    Assert(percents[^1]==100 && percents.SequenceEqual(percents.Distinct().Order()),"monotonic progress");
+}
+server.Interrupt = true;
+try { await Transfer(); throw new Exception("interruption expected"); }
+catch (HttpRequestException) { Assert(new FileInfo(part).Length == 4194304,"saved first block after interruption"); }
+server.Interrupt = false;
+server.Starts.Clear();
+await Transfer();
+Assert(server.Starts.Min()==4194304 && server.Starts.Count==3 && server.Peak>=2,"resume missing ranges concurrently");
+server.Starts.Clear();
+await Transfer();
+Assert(server.Starts.IsEmpty,"no transfer for cached release");
+using (var badCache = File.OpenWrite(part)) badCache.WriteByte((byte)(payload[0]^1));
+try { await Transfer(); throw new Exception("invalid cache accepted"); }
+catch (InvalidDataException) { Assert(new FileInfo(part).Length==0,"reject corrupted cache"); }
+server.Full = true;
+File.WriteAllBytes(part,payload[..200]);
+await Transfer();
+Assert(server.Starts.Count==1 && server.Starts.First()==200,"use full response if server ignores Range");
+File.WriteAllBytes(part,payload[..500]);
+server.Full = false;
+server.InvalidRange = true;
+try { await Transfer(); throw new Exception("wrong Content-Range accepted"); }
+catch (InvalidDataException) { Assert(new FileInfo(part).Length==500,"preserve prefix on invalid range"); }
+ReleaseTransfer.Remove(part);
+Assert(!File.Exists(part),"cache cleanup");
+
 var ok=Archive("utils/test2.txt");
 p.Apply(Package(ok),ok);
+var unchanged = p.PathOf("lua/test.lua");
+var stamp = new DateTime(2020,1,1,0,0,0,DateTimeKind.Utc);
+File.SetLastWriteTimeUtc(unchanged,stamp);
+p.Apply(Package(ok),ok);
+Assert(File.GetLastWriteTimeUtc(unchanged)==stamp,"do not replace unchanged Flowseal files");
 Assert(p.Version=="2.1.0" && p.Read("bin/winws2.exe")=="updated","update");
 Assert(!p.Auto && p.GameSettings().mode=="all" && p.Read(Project.Youtube).Contains("ws-disorder2") && p.Read("bin/ACTIVE_GAME_UDP.bin")=="payload" && p.Read("lists/list-exclude-user.txt")=="preserve.local" && p.Read(Project.IPSet).StartsWith("10."),"preserve");
 foreach (var (tag,draft,prerelease) in new[]{("2.0.0",false,false),("1.99.3",false,false),("2.1.0",true,false),("2.1.0",false,true)})
@@ -220,7 +267,8 @@ if (args is ["--verify-release"])
     string verify=p.PathOf("release.download");
     try
     {
-        await AppUpdates.Download(remote,verify,null);
+        await AppUpdates.Download(remote,verify,null,p.PathOf("updates/ui"));
+        using (var downloaded = File.OpenRead(verify)) AppUpdates.Validate(downloaded,remote);
         Assert(File.Exists(verify),"real release verified");
         Console.WriteLine($"Verified GitHub UI {remote.Version}, {remote.Size} bytes. CLI: {remote.Private}");
     }
@@ -265,6 +313,31 @@ if (args is ["--strategy-fixture"])
     Assert(StrategiesInSession.Find().All(r=>r.pid!=pid),"only selected PID stopped");
 }
 Console.WriteLine($"Passed {assertions} checks in {fixture}");
+sealed class MockAssets(byte[] payload) : HttpMessageHandler
+{
+    internal readonly System.Collections.Concurrent.ConcurrentQueue<long> Starts = new();
+    internal bool Full, Interrupt, InvalidRange;
+    internal int Peak;
+    int running;
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request,CancellationToken cancel)
+    {
+        var range = request.Headers.Range?.Ranges.Single();
+        long from = range?.From ?? 0;
+        long to = range?.To ?? payload.Length-1;
+        Starts.Enqueue(from);
+        int concurrent = Interlocked.Increment(ref running);
+        lock (Starts) Peak = Math.Max(Peak,concurrent);
+        await Task.Delay(20,cancel);
+        Interlocked.Decrement(ref running);
+        if (Interrupt && from > 0) throw new HttpRequestException("test interruption");
+        if (Full) return new HttpResponseMessage(System.Net.HttpStatusCode.OK) {
+            RequestMessage=request, Content=new ByteArrayContent(payload)
+        };
+        var body = new ByteArrayContent(payload,(int)from,(int)(to-from+1));
+        body.Headers.ContentRange = new System.Net.Http.Headers.ContentRangeHeaderValue(InvalidRange?0:from,to,payload.Length);
+        return new HttpResponseMessage(System.Net.HttpStatusCode.PartialContent) {RequestMessage=request,Content=body};
+    }
+}
 sealed class InlineProgress(Action<int> callback) : IProgress<int>
 {
     public void Report(int value) => callback(value);

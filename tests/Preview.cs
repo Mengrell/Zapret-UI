@@ -69,9 +69,9 @@ internal sealed partial class MainWindow
             FrameHit(new Point(1,1)) != 0 || web.Top != TitleHeight)
             throw new Exception("Invalid title bar layout");
         CheckCorners();
-        Message dbl = Message.Create(Handle,0xA3,HtCaption,0);
+        Message dbl = Message.Create(Handle,0xA3,(IntPtr)HtCaption,IntPtr.Zero);
         WndProc(ref dbl);
-        Message maximize = Message.Create(Handle,0x112,0xF030,0);
+        Message maximize = Message.Create(Handle,0x112,(IntPtr)0xF030,IntPtr.Zero);
         WndProc(ref maximize);
         if (WindowState != FormWindowState.Normal) throw new Exception("Unexpected maximize");
         minimize.PerformClick();
@@ -151,6 +151,22 @@ internal sealed partial class MainWindow
                 await Expect("!state.autoApp && !appChecking && appInfo.includes('не выполнялась')","Startup checks disabled");
                 await browser.ExecuteScriptAsync("go('tune');$('toast').hidden=true");
                 await Expect("!document.querySelector('.notice') && $('toast').hidden && document.querySelector('[data-do=open-folder]').title==='Локальная папка' && document.querySelector('[data-do=open-folder]').textContent.trim()==='Локальная папка'","Settings");
+                await Expect("!document.querySelector('[data-do=auto]')","No duplicate check in settings");
+                await Expect("!$('refresh').hasChildNodes()","No status refresh in settings");
+                await browser.ExecuteScriptAsync("document.querySelector('[data-do=go-tool]').click()");
+                await Expect("page==='tool' && !$('refresh').hasChildNodes() && document.querySelector('[data-do=ips]') && document.querySelector('[data-do=hosts]') && $('content').innerText.includes('Сетевые списки')","Network lists in tools");
+                await browser.ExecuteScriptAsync("document.querySelector('#foot [data-do=go-download]').click()");
+                await Expect("page==='download' && !$('refresh').hasChildNodes() && !document.querySelector('[data-do=ips],[data-do=hosts]') && !document.querySelector('#nav [data-do=go-download]')","Footer opens updates");
+                await Expect("document.querySelectorAll('[data-do=auto]').length===1 && document.querySelectorAll('[data-do=autoApp]').length===1","Separate update switches");
+                foreach (bool enabled in new[] {true,false})
+                {
+                    await browser.ExecuteScriptAsync("document.querySelector('[data-do=auto]').click()");
+                    string value = enabled ? "true" : "false";
+                    await Expect($"!waiting && state.auto==={value} && !state.autoApp && document.querySelector('[data-do=auto]').getAttribute('aria-checked')==='{value}'","Flowseal auto checks");
+                    if (project.Auto != enabled) throw new Exception("Auto setting not saved");
+                }
+                File.AppendAllText(log,"Update switches passed\n");
+                await browser.ExecuteScriptAsync("go('tune');$('toast').hidden=true");
                 var list="lists/"+Project.UserLists[0];
                 project.Write(list, "test-"+Guid.NewGuid().ToString("N"));
                 await Expect("!$('toast').hidden && $('toast').textContent===applyNotice","List write");
@@ -163,17 +179,34 @@ internal sealed partial class MainWindow
                 await browser.ExecuteScriptAsync("perform('game',{mode:state.game==='tcp'?'all':'tcp',tcp:state.tcp,udp:state.udp})");
                 await Expect("!waiting && !$('toast').hidden && $('toast').textContent===applyNotice","Changed settings");
                 await browser.ExecuteScriptAsync("go('home');$('toast').hidden=true;state.external=[]");
-                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.1","",1),("","2.1.0",1),("1.0.1","2.1.0",2)})
+                await Expect("$('refresh').querySelector('[data-do=refresh]') && $('refresh').textContent.includes('Обновлено в')","Overview status refresh");
+                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.2","",1),("","2.1.0",1),("","",0),("1.0.2","2.1.0",2)})
                 {
-                    await browser.ExecuteScriptAsync($"appVersionAvailable='{ui}';nextVersion='{flow}';refreshOffers()");
+                    await browser.ExecuteScriptAsync($"go('home');appVersionAvailable='{ui}';nextVersion='{flow}';refreshOffers()");
+                    await Expect("!document.querySelector('#offers,.release,[data-do=offer],[data-do=offerApp]') && !modal.open","No offers on overview");
+                    await browser.ExecuteScriptAsync("document.querySelector('#foot [data-do=go-download]').click()");
+                    await Expect($"document.querySelectorAll('[data-do=offerApp],[data-do=offer]').length==={count}","One install button per component");
                     await Expect($"document.querySelectorAll('#offers .release').length==={count}","Offer count");
+                    await Expect($"document.querySelectorAll('#foot .has-update').length==={(count==0 ? 0 : 1)}","Sidebar update indicator");
+                    if (count>0)
+                    {
+                        await Expect("getComputedStyle(document.querySelector('#foot .has-update svg')).color==='rgb(100, 237, 196)'","Highlighted update icon");
+                        if (ui!="") await Expect("document.querySelector('#foot .has-update').title.includes('Zapret UI')","UI tooltip");
+                        if (flow!="") await Expect("document.querySelector('#foot .has-update').title.includes('Flowseal')","Flowseal tooltip");
+                    }
                 }
+                File.AppendAllText(log,"Navigation, refresh, network lists and update indicator passed\n");
                 await browser.ExecuteScriptAsync("document.querySelector('#offers [data-do=offerApp]').click()");
                 await Expect("modal.open && modal.innerText.includes('Zapret UI')","Offer confirmation");
-                await browser.ExecuteScriptAsync("modal.close();document.querySelector('main').scrollTop=9999");
+                await browser.ExecuteScriptAsync("modal.close();appInfo=appOfferLabel()+' доступна для установки';checkInfo='Доступна версия '+nextVersion;refreshOffers()");
                 await Expect("!modal.open && document.querySelectorAll('#offers button').length===2","Offer cancellation");
                 await Task.Delay(220);
                 await CaptureWindow(browser,"offers");
+                await browser.ExecuteScriptAsync("go('home')");
+                await Expect("!$('offers') && document.querySelector('#foot .has-update')","Overview after postponement");
+                await browser.ExecuteScriptAsync("go('download')");
+                await Expect("document.querySelectorAll('#offers button').length===2","Offers restored after navigation");
+                File.AppendAllText(log,"Updates page and overview separation passed\n");
                 await browser.ExecuteScriptAsync("perform('updateApp',{version:'missing'})");
                 await Expect("!waiting && $('toast').className==='bad'","Missing release");
                 if (!Visible || Application.OpenForms.OfType<UpdateSplash>().Any()) throw new Exception("Splash after error");
@@ -208,6 +241,18 @@ internal sealed partial class MainWindow
                     """;
                 if (await browser.ExecuteScriptAsync(demo+limited) != "true")
                     throw new Exception("Missing results for supported checks");
+                await Expect("document.querySelector('.hero .tag').textContent==='Ядро v'+state.version && !document.querySelector('#foot .version')","Version and sidebar");
+                const string footerOrder = """
+                    (() => {
+                        const [line,repo,updates,dir] = document.querySelectorAll('#foot > *');
+                        return line?.tagName==='HR' && repo?.dataset.do==='open-repo' && dir?.dataset.do==='open-folder'
+                            && line.getBoundingClientRect().bottom < repo.getBoundingClientRect().top
+                            && updates?.dataset.do==='go-download' && repo.getBoundingClientRect().bottom < updates.getBoundingClientRect().top
+                            && updates.getBoundingClientRect().bottom < dir.getBoundingClientRect().top
+                            && dir.getBoundingClientRect().bottom <= innerHeight;
+                    })()
+                    """;
+                await Expect(footerOrder,"Sidebar order");
                 File.AppendAllText(log,"Partial coverage ranking passed\n");
                 await CaptureWindow(browser,"supported");
                 foreach (var (name, command) in new[]{
@@ -219,21 +264,31 @@ internal sealed partial class MainWindow
                     ("settings","modal.close();go('tune')"),("game","action('game')"),
                     ("game-options","document.getElementById('mode').showPicker();document.getElementById('mode').matches(':open')"),
                     ("updates","modal.close();state.auto=state.autoApp=true;appInfo=checkInfo='Установлена последняя версия';go('download')"),
-                    ("app-offer","appVersionAvailable='1.0.1';offerApp()"),
+                    ("app-offer","appVersionAvailable='1.0.2';offerApp()"),
                     ("app-decline","modal.querySelector('.actions button').click();appVersionAvailable='';modal.open"),
                     ("tools","go('tool')"),
                     ("installed",demo+"go('home');state.status='running';state.process=true;state.driver='running';state.installed=selected;render();document.querySelector('[data-do=stop]').textContent"),
                     ("stopped","state.status='stopped';state.process=false;state.driver='stopped';render();document.querySelector('[data-do=start]').textContent"),
                     ("offer","state.process=false;nextVersion='2.1.0';offer()"),
                     ("decline","modal.querySelector('.actions button').click();modal.open"),
-                    ("narrow","document.getElementById('strategy').showPicker()")
+                    ("narrow","refreshOffers();document.getElementById('strategy').showPicker()")
                 })
                 {
                     if (name == "narrow") ClientSize = new Size(820 * DeviceDpi / 96, 570 * DeviceDpi / 96);
                     File.AppendAllText(log, name+" "+await browser.ExecuteScriptAsync(command)+"\n");
+                    if (name == "installed")
+                    {
+                        await Expect("document.querySelector('[data-do=stop] rect')?.getBoundingClientRect().width>9 && getComputedStyle(document.querySelector('[data-do=stop] rect')).fill!=='none'","Stop icon");
+                        File.AppendAllText(log,"Version, sidebar and stop icon passed\n");
+                    }
                     await Task.Delay(300);
                     File.AppendAllText(log, await browser.ExecuteScriptAsync("document.body.innerText.slice(0,450)")+"\n");
                     CheckCorners();
+                    if (name == "narrow")
+                    {
+                        await Expect(footerOrder,"Narrow sidebar order");
+                        File.AppendAllText(log,"Sidebar order in both layouts passed\n");
+                    }
                     await CaptureWindow(browser,name);
                 }
                 CheckFrame();

@@ -27,7 +27,7 @@ internal sealed partial class Project(string root)
         .Select(m => m.Groups[1].Value.ToLowerInvariant()).Distinct().ToArray();
     string[] Fakes => Directory.GetFiles(PathOf("bin"), "*.bin")
         .Select(f => Path.GetFileName(f)).Where(f => !f.StartsWith("ACTIVE_", StringComparison.OrdinalIgnoreCase))
-        .Order().ToArray();
+        .OrderBy(f => f).ToArray();
     internal static string IpMode(string data) => string.IsNullOrWhiteSpace(data) ? "any" : data.Contains(NoIP) ? "none" : "loaded";
     internal static string Ports(string input)
     {

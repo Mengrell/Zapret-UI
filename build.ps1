@@ -1,4 +1,4 @@
-param([switch]$Offline, [switch]$Test, [switch]$Preview, [switch]$Transition)
+param([switch]$Offline, [switch]$Test, [switch]$Preview, [switch]$Transition, [switch]$Win7)
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 try {
@@ -16,10 +16,18 @@ try {
         dotnet run --project tests/Tests.csproj @options
         if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
     }
+    if ($Win7 -and $Transition) { throw 'Win7 requires its own update channel.' }
+    $options += "-p:Win7=$Win7"
     $out = if ($Preview) { 'build\preview' } else { 'build\publish' }
+    if ($Win7) { $out += '-win7' }
     dotnet publish Zapret.csproj -c Release "-p:Preview=$Preview" @options -o $out
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
-    if ($Preview) { Get-FileHash -LiteralPath 'build\preview\Zapret.exe' }
+    if ($Preview) { Get-FileHash -LiteralPath (Join-Path $out 'Zapret.exe') }
+    elseif ($Win7) {
+        New-Item -ItemType Directory -Path dist\win7 -Force | Out-Null
+        Copy-Item -LiteralPath (Join-Path $out 'Zapret.exe') -Destination 'dist\win7\ZapretUI.exe' -Force
+        Get-FileHash -LiteralPath 'dist\win7\ZapretUI.exe'
+    }
     else {
         New-Item -ItemType Directory -Path dist -Force | Out-Null
         Copy-Item -LiteralPath 'build\publish\Zapret.exe' -Destination 'dist\ZapretUI.exe' -Force
