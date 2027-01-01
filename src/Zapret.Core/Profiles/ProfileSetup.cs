@@ -2,7 +2,7 @@ using System.Reflection;
 
 namespace Zapret;
 
-internal sealed partial class Project
+internal sealed partial class ZapretProfile
 {
     internal static readonly Release Bundled = new("2.0.0", "",
         "D684DD566FF286A4C4FC5615E06455058859F01E98142E2853468A9509AC3D70", 1795254);
@@ -28,7 +28,7 @@ internal sealed partial class Project
         {
             Apply(Bundled, ResourceBytes("Flowseal.zip"), fresh: true);
             if (previous != null && File.Exists(Path.Combine(previous, "service.bat")))
-                ImportPreferences(new Project(previous));
+                ImportPreferences(new ZapretProfile(previous));
         }
         foreach (string file in new[] {"Flowseal-LICENSE.txt", "ThirdPartyNotices.txt"})
             if (!File.Exists(PathOf(file))) WriteBytes(file, ResourceBytes(file));
@@ -46,7 +46,7 @@ internal sealed partial class Project
     }
 
     // Переносим только настройки и отчёты. Скрипты запуска и исполняемые файлы берём из архива.
-    void ImportPreferences(Project old)
+    void ImportPreferences(ZapretProfile old)
     {
         if (old.Version != Version) return;
         var (mode, tcp, udp) = old.GameSettings();

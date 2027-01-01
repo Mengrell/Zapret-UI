@@ -6,7 +6,7 @@ internal sealed partial class MainWindow
     readonly Dictionary<string,string> listHashes = new(StringComparer.OrdinalIgnoreCase);
     void WatchLists()
     {
-        foreach (var list in Project.UserLists) RememberList(list);
+        foreach (var list in ZapretProfile.UserLists) RememberList(list);
         var watcher = new FileSystemWatcher(project.PathOf("lists"), "*.txt") { SynchronizingObject=this };
         var delay = new System.Windows.Forms.Timer { Interval=450 };
         int retries = 0;
@@ -28,7 +28,7 @@ internal sealed partial class MainWindow
             if (busy) return;
             delay.Stop();
             bool changed = false;
-            foreach (var list in Project.UserLists)
+            foreach (var list in ZapretProfile.UserLists)
             {
                 if (!RememberList(list,out bool updated) && ++retries < 6) delay.Start();
                 changed |= updated;

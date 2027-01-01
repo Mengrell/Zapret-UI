@@ -2,52 +2,10 @@ using System.Text.RegularExpressions;
 
 namespace Zapret;
 
-internal sealed partial class Project
+internal record Score(string name, double ping, int targets, int ok, int unsupported);
+
+internal static class StrategyRanking
 {
-    internal const int HistoryLimit = 25;
-    internal const string Results = "utils/test results";
-    internal record Score(string name, double ping, int targets, int ok, int unsupported);
-    internal record ReportData(int count, string date, Score[] top, string reason);
-    internal IEnumerable<FileInfo> ReportFiles()
-    {
-        var folder = new DirectoryInfo(PathOf(Results));
-        if (!folder.Exists || folder.Attributes.HasFlag(FileAttributes.ReparsePoint)) yield break;
-        foreach (var f in folder.EnumerateFiles("test_results_*.txt").OrderByDescending(f=>f.Name, StringComparer.Ordinal))
-        {
-            if (f.Attributes.HasFlag(FileAttributes.ReparsePoint) || f.Length is 0 or > 16_000_000 ||
-                !Regex.IsMatch(f.Name, @"^test_results_\d{4}-\d\d-\d\d_\d\d-\d\d-\d\d\.txt$")) continue;
-            bool valid;
-            try { valid = File.ReadLines(f.FullName).FirstOrDefault() == "=== ZAPRET TEST REPORT ==="; }
-            catch (IOException) { continue; }
-            if (valid) yield return f;
-        }
-    }
-    internal void TrimReports()
-    {
-        foreach (var stale in ReportFiles().Skip(HistoryLimit))
-        {
-            try { stale.Delete(); }
-            catch (IOException) { }
-            catch (UnauthorizedAccessException) { }
-        }
-    }
-    internal ReportData ReportSummary()
-    {
-        var reports = ReportFiles().ToArray();
-        foreach (var file in reports.Take(HistoryLimit))
-        {
-            string report = File.ReadAllText(file.FullName).ReplaceLineEndings("\n");
-            if (!Regex.IsMatch(report, @"(?m)^Test type *: standard *$") || !report.Contains("=== ANALYTICS ===") ||
-                !report.Contains("Best strategy:")) continue;
-            string Header(string key) => Regex.Match(report, "(?m)^" + key + @" *: (.+)$").Groups[1].Value.Trim();
-            string date = Header("Started").Split(" +")[0];
-            if (Header("Zapret") != Version || Header("IPSet") != IpMode(Read(IPSet)))
-                return new(reports.Length, date, [], "Версия или режим IPSet изменились. Повторите стандартный тест.");
-            var best = Rank(report, Strategies, Read("utils/targets.txt"), Read("utils/test zapret.ps1"));
-            return new(reports.Length, date, best, best.Length == 0 ? "В отчёте нет стратегий с ответами от всех целей и без ошибок в доступных проверках." : "");
-        }
-        return new(reports.Length, "", [], "Проведите стандартный тест, чтобы выбрать стратегию по пингу.");
-    }
     internal static Score[] Rank(string report, string[] strategies, string targets, string script = "")
     {
         var scores = new List<Score>();
@@ -67,16 +25,21 @@ internal sealed partial class Project
         }
         if (expected.Count != total) return [];
         int required = expected.Values.Count(pingOnly => !pingOnly) * 3;
+        // Индексируем сводку один раз. Несколько успешных строк для одной стратегии неоднозначны.
+        var available = strategies.ToHashSet(StringComparer.Ordinal);
+        var summary = Regex.Matches(sections[1], @"(?m)^(.+)\.bat +: HTTP OK: +(\d+), ERR: +0, UNSUP: +(\d+), Ping OK: +(\d+), Fail: +0 *$")
+            .ToLookup(m => m.Groups[1].Value, StringComparer.Ordinal);
         foreach (var block in Regex.Split(sections[0], @"(?m)^Config: ").Skip(1))
         {
             var match = Regex.Match(block, @"^(.+)\.bat \(Type: standard\)\n");
             string name = match.Groups[1].Value;
-            if (!match.Success || !strategies.Contains(name)) continue;
-            var analytics = Regex.Matches(sections[1], @"(?m)^" + Regex.Escape(name) +
-                @"\.bat +: HTTP OK: +(\d+), ERR: +0, UNSUP: +(\d+), Ping OK: +(\d+), Fail: +0 *$");
-            if (analytics.Count != 1 || !int.TryParse(analytics[0].Groups[1].Value, out int ok) ||
-                !int.TryParse(analytics[0].Groups[2].Value, out int unsupported) || unsupported > required || ok != required - unsupported ||
-                !int.TryParse(analytics[0].Groups[3].Value, out int answered) || answered != total) continue;
+            if (!match.Success || !available.Contains(name)) continue;
+            var analytics = summary[name];
+            if (analytics.Count() != 1) continue;
+            var values = analytics.First().Groups;
+            if (!int.TryParse(values[2].Value, out int ok) ||
+                !int.TryParse(values[3].Value, out int unsupported) || unsupported > required || ok != required - unsupported ||
+                !int.TryParse(values[4].Value, out int answered) || answered != total) continue;
 
             // Каждую цель вычёркиваем один раз, чтобы повторный ответ не скрыл пропуск другой цели.
             var remaining = new Dictionary<string,bool>(expected, StringComparer.OrdinalIgnoreCase);

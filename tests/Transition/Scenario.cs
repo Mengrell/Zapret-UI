@@ -1,26 +1,24 @@
 // Сценарий Transition.ps1 включает этот файл только во временные сборки обеих версий приложения.
 using System.Text.Json;
 using System.Security.Cryptography;
+using static Zapret.ReleaseSource;
 namespace Zapret;
 
 internal static partial class Program
 {
-    static partial void SelectTestProfile(ref Project project)
+    static partial void SelectTestProfile(ref ZapretProfile project)
     {
-        project = new Project(Path.Combine(AppContext.BaseDirectory, "sandbox-profile"));
+        project = new ZapretProfile(Path.Combine(AppContext.BaseDirectory, "sandbox-profile"));
         project.Prepare();
         if (File.Exists(Path.Combine(AppContext.BaseDirectory,"check-auto")))
-            File.Delete(project.PathOf(Project.DisableAppChecks));
-        else project.Write(Project.DisableAppChecks,"disabled");
-        File.Delete(project.PathOf(Project.Automatic));
+            File.Delete(project.PathOf(ZapretProfile.DisableAppChecks));
+        else project.Write(ZapretProfile.DisableAppChecks,"disabled");
+        File.Delete(project.PathOf(ZapretProfile.Automatic));
     }
 }
 
 internal sealed partial class MainWindow
 {
-    static string Local(string name) => Path.Combine(AppContext.BaseDirectory,name);
-    static string HashOf(string path) => Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)));
-    static void Log(string message) => File.AppendAllText(Local("transition.log"), message+"\n");
     partial void ConfigurePreview()
     {
         ShowInTaskbar=false;
@@ -81,7 +79,7 @@ internal sealed partial class MainWindow
                     await Js("modal.close();go('home')");
                 }
                 await Js("go('download');document.querySelector('[data-do=checkApp]').click()");
-                await Expect("!appChecking && modal.open && appVersionAvailable==='1.0.4'");
+                await Expect($"!appChecking && modal.open && appVersionAvailable==='{TargetVersion}'");
                 if(!legacy)
                 {
                     await Js("modal.close();go('home')");
@@ -111,46 +109,4 @@ internal sealed partial class MainWindow
         };
     }
 
-    static int checks;
-    internal static async Task FetchLocal(string endpoint, Stream output, Action<int>? progress)
-    {
-        Log("Fetch "+endpoint);
-        string build=File.ReadAllText(Local("asset.txt")).Trim();
-        string file=Local(build+".exe");
-        var size=new FileInfo(file).Length;
-        string digest="sha256:"+HashOf(file);
-        if(endpoint=="latest")
-        {
-            checks++;
-            await output.WriteAsync(JsonSerializer.SerializeToUtf8Bytes(new {
-                tag_name="v1.0.4",draft=false,prerelease=false,
-                assets=new[] { new {name="Zapret-UI.exe",id=11,state="uploaded",digest,size},
-                               new {name="ZapretUI.exe",id=12,state="uploaded",digest,size} }
-            }));
-            return;
-        }
-        bool original=System.Diagnostics.FileVersionInfo.GetVersionInfo(Environment.ProcessPath!).ProductVersion!.Contains("+legacy");
-        if (!original && checks != (AppUpdates.Current=="1.0.0" ? 1 : 2))
-            throw new Exception("Repeated metadata check on confirmation");
-        if(endpoint!=(original?"assets/11":"assets/12")) throw new Exception("Unexpected asset");
-        using var source=File.OpenRead(file);
-        var buffer=new byte[512*1024];
-        int n;
-        while((n=await source.ReadAsync(buffer))>0)
-        {
-            await output.WriteAsync(buffer.AsMemory(0,n));
-            progress?.Invoke((int)(source.Position*100/size));
-        }
-    }
-
-    internal static byte[] FlowLocal(string url)
-    {
-        string file=Local("flow.zip");
-        return url.EndsWith("/latest") ? JsonSerializer.SerializeToUtf8Bytes(new {
-            draft=false,prerelease=false,tag_name="2.1.0",
-            assets=new[]{new {name="zapret-discord-youtube-2.1.0.zip",
-                browser_download_url="https://github.com/Flowseal/zapret-discord-youtube/releases/download/2.1.0/zapret-discord-youtube-2.1.0.zip",
-                digest="sha256:"+HashOf(file),size=new FileInfo(file).Length}}
-        }) : File.ReadAllBytes(file);
-    }
 }

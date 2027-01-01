@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="288" height="66" viewBox="0 0 288 66">
+  <title>Скачать для Windows 7 SP1 x64</title>
+  <rect x="1" y="1" width="286" height="64" rx="14" fill="#161f28" stroke="#47615e" stroke-width="1.5"/>
+  <path d="M33 20v17m-7-7 7 7 7-7m-18 7v5q0 2 2 2h18q2 0 2-2v-5" fill="none" stroke="#64edc4" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <g font-family="Segoe UI, Arial, DejaVu Sans, sans-serif">
+    <text x="60" y="30" fill="#f3f8fa" font-size="17" font-weight="700">Windows 7 SP1 · x64</text>
+    <text x="60" y="49" fill="#b8cbd1" font-size="13">Скачать тестовую сборку</text>
+  </g>
+</svg>

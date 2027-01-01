@@ -2,12 +2,12 @@ using Microsoft.Web.WebView2.Core;
 namespace Zapret;
 internal static partial class Program
 {
-    static partial void SelectTestProfile(ref Project project)
+    static partial void SelectTestProfile(ref ZapretProfile project)
     {
-        project = new Project(Path.Combine(AppContext.BaseDirectory, "preview-profile"));
+        project = new ZapretProfile(Path.Combine(AppContext.BaseDirectory, "preview-profile"));
         project.Prepare();
-        project.Write(Project.DisableAppChecks,"disabled");
-        File.Delete(project.PathOf(Project.Automatic));
+        project.Write(ZapretProfile.DisableAppChecks,"disabled");
+        File.Delete(project.PathOf(ZapretProfile.Automatic));
     }
 }
 internal sealed partial class MainWindow
@@ -167,7 +167,7 @@ internal sealed partial class MainWindow
                 }
                 File.AppendAllText(log,"Update switches passed\n");
                 await browser.ExecuteScriptAsync("go('tune');$('toast').hidden=true");
-                var list="lists/"+Project.UserLists[0];
+                var list="lists/"+ZapretProfile.UserLists[0];
                 project.Write(list, "test-"+Guid.NewGuid().ToString("N"));
                 await Expect("!$('toast').hidden && $('toast').textContent===applyNotice","List write");
                 await browser.ExecuteScriptAsync("$('toast').hidden=true");
@@ -183,7 +183,7 @@ internal sealed partial class MainWindow
                 await browser.ExecuteScriptAsync("state.version='test';refreshOnReturn()");
                 await Expect("state.version!=='test' && !refreshing && !waiting && !modal.open","Refresh on activation");
 
-                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.5","",1),("","2.1.0",1),("","",0),("1.0.5","2.1.0",2)})
+                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.6","",1),("","2.1.0",1),("","",0),("1.0.6","2.1.0",2)})
                 {
                     await browser.ExecuteScriptAsync($"go('home');appVersionAvailable='{ui}';nextVersion='{flow}';refreshOffers()");
                     await Expect("!document.querySelector('#offers,.release,[data-do=offer],[data-do=offerApp]') && !modal.open","No offers on overview");
@@ -269,7 +269,7 @@ internal sealed partial class MainWindow
                     ("settings","modal.close();go('tune')"),("game","action('game')"),
                     ("game-options","document.getElementById('mode').showPicker();document.getElementById('mode').matches(':open')"),
                     ("updates","modal.close();state.auto=state.autoApp=true;appInfo=checkInfo='Установлена последняя версия';go('download')"),
-                    ("app-offer","appVersionAvailable='1.0.5';offerApp()"),
+                    ("app-offer","appVersionAvailable='1.0.6';offerApp()"),
                     ("app-decline","modal.querySelector('.actions button').click();appVersionAvailable='';modal.open"),
                     ("tools","go('tool')"),
                     ("installed",demo+"go('home');state.status='running';state.process=true;state.driver='running';state.installed=selected;render();document.querySelector('[data-do=disconnect]').textContent"),

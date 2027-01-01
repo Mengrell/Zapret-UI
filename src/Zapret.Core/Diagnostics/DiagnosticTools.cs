@@ -1,10 +1,11 @@
+using static Zapret.WindowsServices;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Zapret;
 
-internal sealed partial class Project
+internal sealed partial class ZapretProfile
 {
     internal string DiagnosticAdapter(bool removeConflicts, bool clearCache)
     {

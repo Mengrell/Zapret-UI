@@ -12,7 +12,6 @@ internal sealed record AppRelease(string Version, long AssetId, long Size, strin
 internal static class AppUpdates
 {
     internal const string Repo = "Mengrell/Zapret-UI";
-    const string Releases = "repos/" + Repo + "/releases/";
 #if NET6_0
     internal const string AssetName = "ZapretUI-Win7.exe";
 #else
@@ -20,7 +19,6 @@ internal static class AppUpdates
 #endif
     internal const string LegacyName = "Zapret-UI.exe";
     const int MaxSize = 200 * 1024 * 1024;
-    static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
     internal static string Current => typeof(AppUpdates).Assembly.GetName().Version!.ToString(3);
 
     static readonly Lazy<string> RunningDigest = new(() => FileDigest(Environment.ProcessPath!));
@@ -79,7 +77,7 @@ internal static class AppUpdates
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
         using var buffer = new MemoryStream();
-        await Fetch("latest", buffer, 2_000_000, null, timeout.Token);
+        await ReleaseSource.FetchApp("latest", buffer, 2_000_000, null, timeout.Token);
         return await Task.Run(() => Parse(buffer.ToArray(), local ?? Current));
     }
 
@@ -99,46 +97,12 @@ internal static class AppUpdates
         response.EnsureSuccessStatusCode();
     }
 
-    static async Task Fetch(string endpoint, Stream output, long limit, Action<int>? progress, CancellationToken ct, string? cache = null, string? digest = null)
-    {
-        string accept = endpoint == "latest" ? "application/vnd.github+json" : "application/octet-stream";
-        if (cache != null && digest != null)
-        {
-            await ReleaseTransfer.Copy(Http,"https://api.github.com/" + Releases + endpoint,
-                cache,digest,limit,output,progress,ct);
-            return;
-        }
-        async Task Copy(Stream input)
-        {
-            var bytes = new byte[81920];
-            long total = 0;
-            int sent = -1;
-            int count;
-            while ((count = await input.ReadAsync(bytes,ct)) > 0)
-            {
-                total += count;
-                if (total > limit) throw new InvalidDataException("GitHub вернул файл больше ожидаемого.");
-                await output.WriteAsync(bytes.AsMemory(0,count),ct);
-                int percent = (int)(100 * total / limit);
-                if (sent != percent) progress?.Invoke(sent = percent);
-            }
-        }
-        using var request = new HttpRequestMessage(HttpMethod.Get, "https://api.github.com/" + Releases + endpoint);
-        request.Headers.UserAgent.ParseAdd("Zapret-UI/" + Current);
-        request.Headers.Accept.ParseAdd(accept);
-        using var response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
-        CheckResponse(response);
-        if (response.RequestMessage?.RequestUri?.Scheme != "https") throw new InvalidDataException("Требуется HTTPS.");
-        using var stream = await response.Content.ReadAsStreamAsync(ct);
-        await Copy(stream);
-    }
-
     internal static async Task Download(AppRelease release, string stage, Action<int>? progress, string cache)
     {
         using var timeout = new CancellationTokenSource(TimeSpan.FromMinutes(6));
         using (var output = new FileStream(stage, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, FileOptions.Asynchronous))
         {
-            await Fetch("assets/" + release.AssetId, output, release.Size, progress, timeout.Token, cache, release.Digest);
+            await ReleaseSource.FetchApp("assets/" + release.AssetId, output, release.Size, progress, timeout.Token, cache, release.Digest);
             output.Flush(true);
         }
         // Размер, хеш и версию временного файла проверяет AppRestart.Replace до замены.

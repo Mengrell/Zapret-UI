@@ -7,6 +7,29 @@ namespace Zapret;
 
 internal static class ReleaseTransfer
 {
+    internal static async Task<byte[]> ReadLimited(Stream input,int limit,IProgress<int>? progress,CancellationToken ct)
+    {
+        using var output = new MemoryStream();
+        await CopyLimited(input, output, limit, n => progress?.Report(n), ct);
+        return output.ToArray();
+    }
+
+    internal static async Task CopyLimited(Stream input, Stream output, long limit, Action<int>? progress, CancellationToken ct)
+    {
+        var bytes = new byte[32768];
+        long total = 0;
+        int sent = -1;
+        int count;
+        while ((count = await input.ReadAsync(bytes,ct)) > 0)
+        {
+            total += count;
+            if (total > limit) throw new InvalidDataException("GitHub вернул файл больше ожидаемого.");
+            await output.WriteAsync(bytes.AsMemory(0,count),ct);
+            int percent = (int)(100 * total / limit);
+            if (sent != percent) progress?.Invoke(sent = percent);
+        }
+    }
+
     const int Block = 4 * 1024 * 1024;
     internal static async Task Copy(HttpClient http, string url, string directory, string digest, long size,
         Stream output, Action<int>? progress, CancellationToken ct)

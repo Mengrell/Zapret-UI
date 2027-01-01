@@ -1,7 +1,9 @@
-param([switch]$Offline, [switch]$Test, [switch]$Preview, [switch]$Transition, [switch]$Win7)
+param([switch]$Offline, [switch]$Test, [switch]$Preview, [switch]$Transition, [switch]$Win7, [switch]$VerifyUI)
 $ErrorActionPreference = 'Stop'
 Push-Location -LiteralPath $PSScriptRoot
 try {
+    if ($VerifyUI) { $Test = $true; $Preview = $true }
+    if ($Transition -and ($Preview -or $Win7)) { throw 'Transition requires a regular Windows 10/11 build.' }
     $hash = 'D684DD566FF286A4C4FC5615E06455058859F01E98142E2853468A9509AC3D70'
     $package = Join-Path $PSScriptRoot 'payload\flowseal.zip'
     if (!(Test-Path -LiteralPath $package)) {
@@ -16,13 +18,28 @@ try {
         dotnet run --project tests/Tests.csproj @options
         if ($LASTEXITCODE -ne 0) { throw 'Tests failed' }
     }
-    if ($Win7 -and $Transition) { throw 'Win7 requires its own update channel.' }
     $options += "-p:Win7=$Win7"
     $out = if ($Preview) { 'build\preview' } else { 'build\publish' }
     if ($Win7) { $out += '-win7' }
-    dotnet publish Zapret.csproj -c Release "-p:Preview=$Preview" @options -o $out
+    dotnet publish src/Zapret.Desktop/Zapret.Desktop.csproj -c Release "-p:Preview=$Preview" @options -o $out
     if ($LASTEXITCODE -ne 0) { throw 'Publish failed' }
-    if ($Preview) { Get-FileHash -LiteralPath (Join-Path $out 'Zapret.exe') }
+    if ($Preview) {
+        $exe = Join-Path $out 'Zapret.exe'
+        Get-FileHash -LiteralPath $exe
+        if ($VerifyUI) {
+            $log = Join-Path $out 'preview.txt'
+            if (Test-Path -LiteralPath $log) { Remove-Item -LiteralPath $log }
+            $window = Start-Process -FilePath (Resolve-Path -LiteralPath $exe).Path -WindowStyle Hidden -PassThru
+            try {
+                if (!$window.WaitForExit(90000)) { throw "Preview timeout. Check $log" }
+                if ($window.ExitCode -ne 0 -or !(Test-Path -LiteralPath $log) -or
+                    (Get-Content -LiteralPath $log -Tail 1) -ne 'Close passed') {
+                    throw "WebView2 checks failed. Check $log"
+                }
+                Write-Output 'WebView2 checks passed'
+            } finally { $window.Dispose() }
+        }
+    }
     elseif ($Win7) {
         New-Item -ItemType Directory -Path dist\win7 -Force | Out-Null
         Copy-Item -LiteralPath (Join-Path $out 'Zapret.exe') -Destination 'dist\win7\ZapretUI.exe' -Force

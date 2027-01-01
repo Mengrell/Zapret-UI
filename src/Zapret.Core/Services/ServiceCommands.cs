@@ -1,10 +1,11 @@
+using static Zapret.WindowsServices;
 using System.Diagnostics;
 using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Zapret;
 
-internal sealed partial class Project
+internal sealed partial class ZapretProfile
 {
     // Используем штатные команды и диагностику из service.bat.
     // Временную копию создаём рядом с оригиналом, чтобы %~dp0 указывал на ту же папку.

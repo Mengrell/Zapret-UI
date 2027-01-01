@@ -1,46 +1,36 @@
 # Проверяем кнопки обновления в WebView2 на локальных релизах без сетевых запросов и изменений служб.
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$targetVersion = ([xml](Get-Content -LiteralPath "$root/Directory.Build.props" -Raw)).Project.PropertyGroup.Version
 $work = Join-Path $PSScriptRoot ('obj\transition-' + [Guid]::NewGuid().ToString('N'))
 $old = Join-Path $work 'legacy'
-$current = Join-Path $work 'current'
-New-Item -ItemType Directory -Path $old,$current | Out-Null
+New-Item -ItemType Directory -Path $old | Out-Null
 Write-Output $work
 $archive = Join-Path $work 'source.zip'
 git -C $root archive --format=zip -o $archive v1.0.0
 if ($LASTEXITCODE) {throw 'Cannot export 1.0.0'}
 Expand-Archive -LiteralPath $archive -DestinationPath $old
-Get-ChildItem -LiteralPath $root -File | Where-Object Extension -in '.cs','.csproj','.ico','.txt' | Copy-Item -Destination $current
-Copy-Item -LiteralPath (Join-Path $root 'ui') -Destination $current -Recurse
-New-Item -ItemType Directory -Path "$current\tests" | Out-Null
-foreach ($src in $old,$current) {
-    New-Item -ItemType Directory -Path "$src\payload" | Out-Null
-    Copy-Item -LiteralPath "$root\payload\flowseal.zip" -Destination "$src\payload"
-    Copy-Item -LiteralPath "$PSScriptRoot\Transition.cs" -Destination "$src\tests\Preview.cs" -Force
-    # Во временных копиях заменяем только загрузку данных. Каждая версия сама разбирает релиз и устанавливает обновление.
-    $app = [IO.File]::ReadAllText("$src\AppUpdates.cs")
-    $i=$app.IndexOf('        string accept = endpoint')
-    $j=$app.IndexOf('    internal static async Task Download(')
-    if ($i -lt 0 -or $j -le $i) {throw 'Unknown download adapter'}
-    $app=$app.Substring(0,$i)+"        await MainWindow.FetchLocal(endpoint,output,progress); }"+[Environment]::NewLine+$app.Substring($j)
-    [IO.File]::WriteAllText("$src\AppUpdates.cs",$app)
-    $flow = [IO.File]::ReadAllText("$src\Updates.cs")
-    $i=if ($src -eq $current) {$flow.IndexOf('        if (cache != null && digest != null)')}
-       else {$flow.IndexOf('        using var request = new HttpRequestMessage')}
-    $j=if ($src -eq $current) {$flow.IndexOf('    internal static async Task<byte[]> ReadLimited(')}
-       else {$flow.IndexOf('    internal static Release? ParseRelease(')}
-    if ($i -lt 0 -or $j -le $i) {throw 'Unknown Flowseal adapter'}
-    $flow=$flow.Substring(0,$i)+"        return await Task.FromResult(MainWindow.FlowLocal(url)); }"+[Environment]::NewLine+$flow.Substring($j)
-    if ($src -eq $current) {
-        $flow=$flow.Replace('return await Task.FromResult(MainWindow.FlowLocal(url));',
-            'using var data = new MemoryStream(MainWindow.FlowLocal(url)); return await ReadLimited(data,limit,progress,CancellationToken.None);')
-    }
-    [IO.File]::WriteAllText("$src\Updates.cs",$flow)
+# Для актуальной версии тестовый источник подключается только при сборке Preview.
+# Для v1.0.0 меняем сетевой код в распакованном архиве, не затрагивая рабочие файлы.
+New-Item -ItemType Directory -Path "$old\payload" -Force | Out-Null
+Copy-Item -LiteralPath "$root\payload\flowseal.zip" -Destination "$old\payload"
+$scenario = [IO.File]::ReadAllText("$PSScriptRoot\Transition\Scenario.cs")
+[IO.File]::WriteAllText("$old\tests\Preview.cs", $scenario.Replace('ZapretProfile','Project'))
+$fixture = [IO.File]::ReadAllText("$PSScriptRoot\Transition\ReleaseSource.cs")
+[IO.File]::WriteAllText("$old\ReleaseSource.cs", $fixture.Replace('ReleaseTransfer.ReadLimited(data, limit, progress, CancellationToken.None)','Task.FromResult(data.ToArray())'))
+function Set-LegacyTransport([string]$file, [string]$start, [string]$end, [string]$body) {
+    $source = [IO.File]::ReadAllText($file)
+    $i = $source.IndexOf($start)
+    $j = $source.IndexOf($end)
+    if ($i -lt 0 -or $j -le $i) { throw "Unknown legacy adapter in $file" }
+    [IO.File]::WriteAllText($file, $source.Substring(0,$i) + $body + [Environment]::NewLine + $source.Substring($j))
 }
+Set-LegacyTransport "$old\AppUpdates.cs" '        string accept = endpoint' '    internal static async Task Download(' '        await ReleaseSource.FetchApp(endpoint,output,limit,progress,ct); }'
+Set-LegacyTransport "$old\Updates.cs" '        using var request = new HttpRequestMessage' '    internal static Release? ParseRelease(' '        return await Task.FromResult(ReleaseSource.FlowLocal(url)); }'
 foreach($build in 'legacy','fixed','A','B') {
-    $source=if ($build -eq 'legacy') {$old} else {$current}
-    $version=if ($build -in 'legacy','fixed') {'1.0.0'} else {'1.0.4'}
-    dotnet publish "$source\Zapret.csproj" -c Release -p:Preview=true -p:NuGetAudit=false "-p:Version=$version" "-p:InformationalVersion=$version+$build" -o "$work\$build" --verbosity quiet
+    $project = if ($build -eq 'legacy') { "$old\Zapret.csproj" } else { "$root\src\Zapret.Desktop\Zapret.Desktop.csproj" }
+    $version=if ($build -in 'legacy','fixed') {'1.0.0'} else { $targetVersion }
+    dotnet publish $project -p:TransitionTest=true -c Release -p:Preview=true -p:NuGetAudit=false "-p:Version=$version" "-p:InformationalVersion=$version+$build" -o "$work\$build" --verbosity quiet
     if($LASTEXITCODE) {throw "Build $build failed"}
 }
 if((Get-FileHash "$work\A\Zapret.exe").Hash -eq (Get-FileHash "$work\B\Zapret.exe").Hash){ throw 'Identical fixtures' }
@@ -56,6 +46,7 @@ foreach ($order in 'ui-first','flow-first') {
     [IO.Compression.ZipFile]::CreateFromDirectory("$work\package","$run\flow.zip")
     Copy-Item "$work\legacy\Zapret.exe" "$run\Zapret-UI.exe"
     foreach ($build in 'A','B'){ Copy-Item "$work\$build\Zapret.exe" "$run\$build.exe" }
+    Set-Content "$run\version.txt" $targetVersion -Encoding ascii
     Set-Content "$run\asset.txt" 'A'
     if ($order -eq 'flow-first') {Set-Content "$run\flow-first" 'yes'}
     $process=Start-Process -FilePath "$run\Zapret-UI.exe" -PassThru -WindowStyle Hidden
