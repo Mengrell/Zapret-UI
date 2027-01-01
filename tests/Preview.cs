@@ -1,41 +1,13 @@
 using Microsoft.Web.WebView2.Core;
 namespace Zapret;
-internal sealed partial class VpnController
-{
-    internal string DemoUser=Guid.NewGuid().ToString();
-    internal void UseTestSubscriptions()=>SubscriptionTransport=()=>new DemoSubscription(DemoUser);
-
-    sealed class DemoSubscription(string user) : HttpMessageHandler
-    {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken cancel)
-        {
-            var url=req.RequestUri!;
-            if (url.Host=="demo.example" && url.AbsolutePath=="/favicon.ico")
-            {
-                const string svg="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='#65e8c1'/><path d='M6 22 13 8l5 8 3-5 5 11Z' fill='#103033'/></svg>";
-                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content=new StringContent(svg) });
-            }
-            if (url.Host!="demo.example" || url.Port!=2096 || url.AbsolutePath is not ("/first" or "/api/sub/second"))
-                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
-            bool first=url.AbsolutePath=="/first";
-            var title=first?"Домашняя сеть":"Рабочая сеть";
-            var host=first?"paris":"moscow";
-            string data=$"vless://{user}@{host}.example:443?security=tls#"+(first?"Paris":"Россия · Москва");
-            var result=new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content=new StringContent(data) };
-            result.Headers.TryAddWithoutValidation("profile-title","base64:"+Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(title)));
-            return Task.FromResult(result);
-        }
-    }
-}
-
 internal static partial class Program
 {
-    static partial void SelectTestProfile(ref Project project)
+    static partial void SelectTestProfile(ref ZapretProfile project)
     {
-        project = new Project(Path.Combine(AppContext.BaseDirectory, "preview-profile"));
+        project = new ZapretProfile(Path.Combine(AppContext.BaseDirectory, "preview-profile"));
         project.Prepare();
-        project.Write(Project.DisableAppChecks,"disabled");
-        File.Delete(project.PathOf(Project.Automatic));
+        project.Write(ZapretProfile.DisableAppChecks,"disabled");
+        File.Delete(project.PathOf(ZapretProfile.Automatic));
         File.Delete(project.XrayChecks);
     }
 }
@@ -211,7 +183,7 @@ internal sealed partial class MainWindow
                 await browser.ExecuteScriptAsync("xrayInfo='Проверка ещё не выполнялась';xrayAvailable='';refreshOffers()");
                 File.AppendAllText(log,"Update switches passed\n");
                 await browser.ExecuteScriptAsync("go('tune');$('toast').hidden=true");
-                var list="lists/"+Project.UserLists[0];
+                var list="lists/"+ZapretProfile.UserLists[0];
                 project.Write(list, "test-"+Guid.NewGuid().ToString("N"));
                 await Expect("!$('toast').hidden && $('toast').textContent===applyNotice","List write");
                 await browser.ExecuteScriptAsync("$('toast').hidden=true");
@@ -227,7 +199,7 @@ internal sealed partial class MainWindow
                 await browser.ExecuteScriptAsync("state.version='test';refreshOnReturn()");
                 await Expect("state.version!=='test' && !refreshing && !waiting && !modal.open","Refresh on activation");
 
-                foreach (var (ui,flow,count) in new[]{("","",0),("1.0.5","",1),("","2.1.0",1),("","",0),("1.0.5","2.1.0",2)})
+                foreach (var (ui,flow,count) in new[]{("","",0),("1.1.1","",1),("","2.1.0",1),("","",0),("1.1.1","2.1.0",2)})
                 {
                     await browser.ExecuteScriptAsync($"go('home');appVersionAvailable='{ui}';nextVersion='{flow}';refreshOffers()");
                     await Expect("!document.querySelector('#offers,.release,[data-do=offer],[data-do=offerApp]') && !modal.open","No offers on overview");
@@ -502,7 +474,7 @@ internal sealed partial class MainWindow
                     ("settings","modal.close();go('tune')"),("game","action('game')"),
                     ("game-options","document.getElementById('mode').showPicker();document.getElementById('mode').matches(':open')"),
                     ("updates","modal.close();state.auto=state.autoApp=true;appInfo=checkInfo='Установлена последняя версия';go('download')"),
-                    ("app-offer","appVersionAvailable='1.0.5';offerApp()"),
+                    ("app-offer","appVersionAvailable='1.1.1';offerApp()"),
                     ("app-decline","modal.querySelector('.actions button').click();appVersionAvailable='';modal.open"),
                     ("tools","go('tool')"),
                     ("installed",demo+"go('home');state.status='running';state.process=true;state.driver='running';state.installed=selected;render();document.querySelector('[data-do=disconnect]').textContent"),
@@ -596,18 +568,5 @@ internal sealed partial class MainWindow
             }
             catch(Exception e) { File.AppendAllText(log, e.ToString()); exiting=true; Close(); }
         };
-    }
-}
-
-internal sealed partial class VpnController
-{
-    internal async Task StartTrayFixture(string lab)
-    {
-        int port=XrayProcess.FreePort();
-        var config=new { log=new { loglevel="none" },inbounds=new[]{VpnXray.Local(port,"local")},outbounds=new[]{new { protocol="blackhole" }} };
-        var core=await XrayProcess.Start(Path.Combine(lab,"xray.exe"),config,false,CancellationToken.None);
-        try { await core.Ready(port,CancellationToken.None); }
-        catch { core.Dispose(); throw; }
-        sessions.Add("fixture",new Session(core,null,"","",port,0));
     }
 }

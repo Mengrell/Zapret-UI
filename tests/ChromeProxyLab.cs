@@ -29,7 +29,7 @@ internal static class ChromeProxyLab
             var config=VpnXray.Browser(new VpnSettings(),profile,local,XrayProcess.FreePort(local),null,new HashSet<string>(),true);
             using var engine=await XrayProcess.Start(core,config,false,ct);
             await engine.Ready(local,ct);
-            var worker=Encoding.UTF8.GetString(Project.ResourceBytes("ProxyWorker.js"));
+            var worker=Encoding.UTF8.GetString(ZapretProfile.ResourceBytes("ProxyWorker.js"));
             var script=worker[worker.IndexOf("function pac(",StringComparison.Ordinal)..worker.IndexOf("function badge(",StringComparison.Ordinal)];
             using var js=Process.Start(new ProcessStartInfo("node") { UseShellExecute=false,CreateNoWindow=true,
                 RedirectStandardInput=true,RedirectStandardOutput=true })!;

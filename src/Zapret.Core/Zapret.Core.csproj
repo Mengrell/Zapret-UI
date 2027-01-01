@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+    <EmbeddedResource Include="../../extension/worker.js" LogicalName="ProxyWorker.js" />
+    <EmbeddedResource Include="../../data/countries.br" LogicalName="countries.br" />
+    <InternalsVisibleTo Include="Zapret" />
+    <InternalsVisibleTo Include="Tests" />
+    <EmbeddedResource Include="../../payload/flowseal.zip" LogicalName="Flowseal.zip" />
+    <EmbeddedResource Include="../../Flowseal-LICENSE.txt;../../ThirdPartyNotices.txt" LogicalName="%(Filename)%(Extension)" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Preview)' == 'true' and '$(TransitionTest)' != 'true'">
+    <Compile Include="../../tests/VpnPreview.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Preview)' == 'true' and '$(TransitionTest)' == 'true'">
+    <Compile Remove="Updates/ReleaseSource.cs" />
+    <Compile Include="../../tests/Transition/ReleaseSource.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Win7)' == 'true'">
+    <EmbeddedResource Include="$(NuGetPackageRoot)microsoft.web.webview2\1.0.1518.46\LICENSE.txt;$(NuGetPackageRoot)microsoft.web.webview2\1.0.1518.46\NOTICE.txt" LogicalName="WebView2.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64\6.0.36\LICENSE.TXT;$(NuGetPackageRoot)microsoft.netcore.app.runtime.win-x64\6.0.36\THIRD-PARTY-NOTICES.TXT" LogicalName="Net6.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="$(NuGetPackageRoot)microsoft.windowsdesktop.app.runtime.win-x64\6.0.36\LICENSE" LogicalName="Desktop6.LICENSE" />
+  </ItemGroup>
+</Project>

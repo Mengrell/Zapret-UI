@@ -1,11 +1,49 @@
+# Выходные файлы .NET и локальные сборки
 bin/
 obj/
 obj-dev/
-payload/
-dist/
-build/
-*.user
+/payload/
+/dist/
+/build/
+/artifacts/
+node_modules/
+
+# Локальные данные VPN и временные файлы расширения
+/settings.bin
+/vpn/settings.bin
+/vpn/settings.bin.*
+*.binlog
+
+# Тесты, покрытие и журналы
+TestResults/
+*.coverage
+*.coveragexml
 *.log
+*.dmp
+*.exe.WebView2/
+
+# Личные файлы редакторов и ОС
 .vs/
 .idea/
+*.user
+*.suo
+*.sln.docstates
+*.DotSettings.user
+*.userprefs
+Thumbs.db
+Desktop.ini
+.DS_Store
+
+# Локальная конфигурация, ключи подписи и рабочий список задач
 /Task.md
+.env
+.env.*
+!.env.example
+*.pfx
+*.p12
+*.publishsettings
+*.pubxml.user
+*.tmp
+*.part
+*.download
+*.previous

@@ -1,0 +1,91 @@
+nav hr{height:1px;border:0;background:var(--line);margin:10px 12px}
+nav [data-do=go-vpn]{position:relative}
+nav [data-do=go-vpn]::after{content:"";position:absolute;right:14px;width:8px;height:8px;border-radius:50%;background:#8792a3}
+nav [data-do=go-vpn].v-error::after{background:var(--red)}
+.vpn-hero .globe{position:absolute;top:max(112px,19%);bottom:27%;left:0;width:100%;height:calc(73% - max(112px,19%));pointer-events:none}
+.vpn-hero .headline{line-height:1.16}
+.vpn-tools{position:absolute;right:0;top:2%;display:flex;gap:8px}
+.vpn-server{max-width:90%;height:29px;padding:0 10px;color:var(--muted);font-size:15px;font-weight:400;gap:7px}
+.vpn-server:hover{background:#1b302f;color:var(--accent)}
+.vpn-server span,.vpn-hero .launch small{overflow:hidden;text-overflow:ellipsis}
+.vpn-server .v-flag{flex:none;zoom:.67}
+.vpn-error{position:absolute;left:8%;right:8%;bottom:28%;padding:10px 15px;max-height:24%;overflow:auto;overflow-wrap:anywhere;text-align:center;background:#211d23ee;color:var(--red);border-radius:10px}
+.vpn-hero .launch button>span:first-of-type{overflow:hidden;text-overflow:ellipsis}
+.vpn-hero .launch button[aria-pressed=true]{border-color:#49cda8;background:#16332f}
+.vpn-hero .launch button[aria-pressed=true]:hover:not(:disabled){background:#1b4039}
+.vpn-hero .launch button:disabled{opacity:1;cursor:default}
+.mode-mark{margin-left:auto;display:grid;place-items:center;flex:none;width:19px;height:19px;border-radius:50%;border:1px solid #536370}
+[aria-pressed=true] .mode-mark{background:var(--accent);border-color:transparent}
+.mode-mark svg{color:#102d27;stroke-width:2.5}
+.vpn-online .vpn-line{stroke:#8affda;filter:drop-shadow(0 0 3px #30dba8)}
+@media(prefers-reduced-motion:no-preference){
+  .vpn-online .vpn-line{animation:vpn-flow 1.8s linear infinite}
+  .vpn-online .vpn-ring{animation:vpn-pulse 2.4s ease-out infinite}
+}
+@keyframes vpn-flow{to{stroke-dashoffset:-36}}
+@keyframes vpn-pulse{from{r:10px;opacity:.48}to{r:27px;opacity:0}}
+@media(max-width:900px){.vpn-hero .launch button{gap:9px;padding-inline:12px;font-size:14px}}
+@media(max-width:720px){.vpn-hero .launch button>svg{display:none}.vpn-hero .launch button{font-size:13px}}
+.v-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.v-pair label{min-width:0}
+.v-hint{margin:10px 0 16px}
+.v-note{font-size:12px;padding:0 4px}
+.v-list{max-height:144px;overflow:auto;overflow-wrap:anywhere}
+.v-private{width:100%;resize:vertical;min-height:110px;border:1px solid #394451;border-radius:9px;background:#11171d;color:#eef6fa;font:13px/1.5 Consolas,monospace;padding:10px}
+.v-private:focus{outline:1px solid var(--accent)}
+.v-active svg{color:var(--accent);fill:#358875}
+#content .row h3{overflow-wrap:anywhere}
+@media(max-width:1000px){nav button{padding-inline:9px;gap:8px}}
+@media(max-width:880px){nav hr{margin-inline:0}nav [data-do=go-vpn]::after{right:6px;top:7px;width:6px;height:6px}}
+@media(max-height:630px){aside{padding-block:12px}nav button,.foot button{height:36px}nav hr{margin-block:5px}}
+@media(max-height:510px){nav,.foot{gap:2px}nav button,.foot button{height:32px}aside{overflow:auto}}
+
+.rule-kinds{display:flex;gap:4px;padding:3px;border:1px solid #303844;border-radius:12px;background:#11161d}
+.rule-kinds button{height:34px;padding:0 15px;color:var(--muted);font-size:14px;gap:8px}
+.rule-kinds button:hover{background:#202a33;color:white}
+.rule-kinds button[aria-pressed=true]{background:#1a3935;color:var(--accent)}
+.rule-panel .heading{flex-wrap:wrap;padding:18px 0 0}
+.rule-hint{padding:13px 0 16px;border-bottom:1px solid var(--line)}
+.rule-empty{text-align:center;padding:24px 0}
+.rule-app{display:flex;gap:8px}
+.rule-app input{min-width:0;flex:1}
+dialog:has(#v-route),dialog:has(#px-type){max-height:92vh;overflow:auto}
+.v-pair input,.v-pair select{min-width:0}
+
+nav [data-do=go-proxy]{position:relative}
+nav [data-do=go-vpn].v-online::after,nav [data-do=go-proxy].v-online::after,nav [data-do=go-proxy].v-busy::after{content:"";position:absolute;right:14px;width:8px;height:8px;border-radius:50%;background:var(--accent);box-shadow:0 0 8px #64edc46b}
+nav [data-do=go-vpn].v-busy::after,nav [data-do=go-proxy].v-busy::after{background:#ffcf80}
+@media(max-width:880px){nav [data-do=go-vpn].v-online::after,nav [data-do=go-proxy].v-online::after,nav [data-do=go-proxy].v-busy::after{right:6px;top:7px;width:6px;height:6px}}
+dialog details summary{cursor:pointer;color:var(--accent);font-size:13px}
+
+.v-pair.v-address{grid-template-columns: minmax(0,1fr) 98px}
+#px-remote .v-pair label{margin-top:0}
+dialog:has(#px-name){max-height:92vh;overflow:auto}
+.v-place{background:transparent}
+.v-favicon{width:32px;height:32px;object-fit:contain;border-radius:8px}
+dialog:has(#v-pick),dialog:has(#v-interval){max-height:92vh;overflow-y:auto;scrollbar-width:thin}
+dialog:has(#v-pick) .v-list p{margin:5px 0}
+dialog:has(#v-pick) details{margin-bottom:10px}
+.v-list .v-flag{zoom:.67;vertical-align:middle;margin-right:12px}
+#px-remote small{display:block;line-height:1.45}
+#px-warning:not([hidden]){margin-top:5px;color:#e3c697}
+#px-remote small[hidden]{display:none}
+dialog:has(#px-name) label{margin-block:0 12px}
+dialog:has(#px-name) .actions{margin-top:16px}
+
+.v-filter{padding-bottom:10px}.v-filter select{min-width:180px}
+.v-domain-entry{display:flex;gap:8px}.v-domain-entry input{min-width:0}
+dialog:has(#px-where){width:min(495px,94vw)}
+dialog:has(#px-where) label{margin-bottom:6px}
+.v-domain-list{max-height:138px;overflow:auto;scrollbar-width:thin}
+.v-domain-list>div{display:flex;align-items:center;gap:10px;padding:8px 8px 8px 6px;border-bottom:1px solid #303844;font-size:13px}
+.v-domain-list span{flex:1;overflow-wrap:anywhere}
+.v-domain-list svg{color:var(--muted)}
+.v-domain-list [data-remove]{height:26px;width:28px}.v-domain-list [data-remove]:hover svg{color:var(--red)}
+.v-extra:empty{display:none}
+.v-extra{display:flex;justify-content:flex-end;margin-bottom:12px}
+.v-browser-row+.v-browser-row{border-top:1px solid var(--line)}
+.v-browser-row .row{border:0}.v-browser-row h3{line-height:1.75}
+.v-guide{color:#c6d3db;line-height:1.55;padding-left:22px}
+.v-guide li{padding-bottom:8px}
+.v-guide code{user-select:text;color:var(--accent)}
