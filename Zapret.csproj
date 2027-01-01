@@ -15,16 +15,19 @@
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <DebugType>none</DebugType>
     <AssemblyName>Zapret</AssemblyName>
-    <Version>1.0.4</Version>
+    <Version>1.1.0</Version>
     <Product>Zapret UI</Product>
     <ApplicationManifest Condition="'$(Preview)' != 'true'">app.manifest</ApplicationManifest>
     <ApplicationIcon>app.ico</ApplicationIcon>
-    <DefaultItemExcludes>$(DefaultItemExcludes);obj-dev/**;obj/**;tests/**</DefaultItemExcludes>
+    <DefaultItemExcludes>$(DefaultItemExcludes);obj-dev/**;obj/**;tests/**;build/**;dist/**</DefaultItemExcludes>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4443.33" Condition="'$(Win7)' != 'true'" />
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.1518.46" Condition="'$(Win7)' == 'true'" />
     <EmbeddedResource Include="ui/*" />
+    <EmbeddedResource Include="extension/worker.js" LogicalName="ProxyWorker.js" />
+    <EmbeddedResource Include="data/countries.br" LogicalName="countries.br" />
     <EmbeddedResource Include="payload/flowseal.zip" LogicalName="Flowseal.zip" />
     <EmbeddedResource Include="Flowseal-LICENSE.txt;ThirdPartyNotices.txt" LogicalName="%(Filename)%(Extension)" />
     <Compile Include="tests/Preview.cs" Condition="'$(Preview)' == 'true'" />

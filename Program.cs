@@ -57,12 +57,15 @@ internal static partial class Program
             if (!Acquire(15000)) throw new IOException("Не удалось завершить перезапуск Zapret UI.");
             AppRestart.SaveBackup(args[1],project.LocalDir);
         }
-        if (signal == null && !Acquire(0)) { MessageBox.Show("Окно Zapret уже открыто.", "Zapret"); return; }
+        using var restore=new EventWaitHandle(false,EventResetMode.AutoReset,@"Local" + instance + ".Restore");
+        if (signal == null && !Acquire(0)) { restore.Set(); return; }
         try
         {
             project.Prepare(AppContext.BaseDirectory);
             if (args is ["--prepare"]) return;
-            Application.Run(new MainWindow(project, signal == null ? null : Ready));
+            using var window=new MainWindow(project, signal == null ? null : Ready);
+            window.ListenForRestore(restore);
+            Application.Run(window);
         }
         catch (Exception ex)
         {
@@ -77,10 +80,12 @@ internal sealed partial class MainWindow : Form
 {
     readonly Project project;
     readonly WebView2 web = new() { Dock = DockStyle.Fill, DefaultBackgroundColor = Color.FromArgb(14, 17, 22) };
+    readonly VpnController vpn;
     bool busy;
     Release? available;
     AppRelease? appAvailable;
-    long checkedAppAt, checkedFlowAt;
+    XrayRelease? xrayAvailable;
+    long checkedAppAt, checkedFlowAt, checkedXrayAt;
 
     // Если пользователь только что подтвердил предложение, уже есть свежие метаданные и SHA-256.
     static bool NeedsRefresh(long checkedAt) => Environment.TickCount64 - checkedAt >= 30_000;
@@ -91,6 +96,7 @@ internal sealed partial class MainWindow : Form
     internal MainWindow(Project project, Action? completeUpdate)
     {
         this.project = project;
+        vpn = new VpnController(project.LocalDir);
         this.completeUpdate = completeUpdate;
         if (completeUpdate != null) { Opacity = 0; ShowInTaskbar = false; }
         Text = "Zapret UI";
@@ -105,9 +111,17 @@ internal sealed partial class MainWindow : Form
         int dark = 1;
         if (OperatingSystem.IsWindowsVersionAtLeast(10)) DwmSetWindowAttribute(Handle, 20, ref dark, 4);
         Shown += Init;
+        ConfigureTray();
         ConfigurePreview();
         FormClosing += (_, e) =>
         {
+            if (ToTray(vpn.Active,busy,exiting,e.CloseReason))
+            {
+                e.Cancel=true;
+                PublishNetwork();
+                Hide();
+                return;
+            }
             if (!busy || e.CloseReason != CloseReason.UserClosing) return;
             e.Cancel = true;
             MessageBox.Show("Дождитесь окончания операции. После тестов программа восстановит режим IPSet.", Text);
@@ -118,6 +132,19 @@ internal sealed partial class MainWindow : Form
     {
         using var reader = new StreamReader(Assembly.GetExecutingAssembly().GetManifestResourceStream("Zapret.ui." + name)!);
         return reader.ReadToEnd();
+    }
+
+    async Task RefreshSubscriptionsAtStartup()
+    {
+        if (!project.IsDesktop || !VpnStore.Supported) return;
+        bool Open()=>!exiting && !IsDisposed && !web.IsDisposed;
+        try
+        {
+            await vpn.RefreshAtStartup(Open,()=>!busy && !dialogOpen && completeUpdate==null,
+                ()=>web.CoreWebView2.PostWebMessageAsJson(JsonSerializer.Serialize(new { subscriptions=vpn.View() })));
+        }
+        catch(Exception e) when (e is IOException or UnauthorizedAccessException or InvalidOperationException or
+            System.Security.Cryptography.CryptographicException or JsonException or InvalidDataException) {}
     }
 
     async void Init(object? sender, EventArgs args)
@@ -133,6 +160,11 @@ internal sealed partial class MainWindow : Form
             core.Settings.AreHostObjectsAllowed = false;
             core.Settings.AreBrowserAcceleratorKeysEnabled = false;
             core.Settings.IsZoomControlEnabled = false;
+            if (VpnStore.Supported)
+            {
+                core.Settings.IsGeneralAutofillEnabled = false;
+                core.Settings.IsPasswordAutosaveEnabled = false;
+            }
             core.NewWindowRequested += (_, e) => e.Handled = true;
             core.NavigationStarting += (_, e) => e.Cancel = !e.Uri.StartsWith("data:text/html", StringComparison.OrdinalIgnoreCase) && e.Uri != "about:blank";
             core.WebMessageReceived += MessageReceived;
@@ -140,10 +172,18 @@ internal sealed partial class MainWindow : Form
             // Метки в шаблоне HTML заменяем встроенными стилями и скриптом, чтобы распространять один EXE.
             Activated += (_, _) =>
             {
+                if (!busy && vpn.Active) PublishNetwork();
                 if (!busy && !web.IsDisposed && !IsDisposed)
                     core.PostWebMessageAsJson("{\"activated\":true}");
             };
-            core.NavigateToString(Resource("index.html").Replace("/*STYLE*/", Resource("style.css")).Replace("/*SCRIPT*/", Resource("app.js")));
+            if (project.IsDesktop && completeUpdate==null && VpnStore.Supported)
+            {
+                busy=true;
+                try { await vpn.RestoreAutomatic(); }
+                finally { busy=false; }
+                PublishNetwork();
+            }
+            core.NavigateToString(Resource("index.html").Replace("/*STYLE*/", Resource("style.css")+Resource("flags.css")).Replace("/*SCRIPT*/", Resource("app.js")+"\n"+Resource("vpn.js")));
         }
         catch (Exception ex)
         {
@@ -191,6 +231,14 @@ internal sealed partial class MainWindow : Form
                 Send(new { id });
                 return;
             }
+            if (cmd == "checkXray")
+            {
+                xrayAvailable=null;
+                xrayAvailable=await XrayFiles.Check();
+                checkedXrayAt=Environment.TickCount64;
+                Send(new { id, version=xrayAvailable?.Tag });
+                return;
+            }
             if (cmd == "checkApp")
             {
                 appAvailable = null;
@@ -207,13 +255,55 @@ internal sealed partial class MainWindow : Form
                 Send(new { id, version = available?.Version });
                 return;
             }
+            if (cmd=="cancelVpn") { vpn.Cancel(); Send(new { id }); return; }
             if (busy) throw new InvalidOperationException("Дождитесь завершения предыдущего действия.");
             busy = locked = true;
+            if (cmd == "vpn")
+            {
+                try
+                {
+                    if (Get("op") == "pick" && VpnStore.Supported)
+                    {
+                        using var picker = new OpenFileDialog { Filter = "Приложения Windows|*.exe", CheckFileExists = true, RestoreDirectory = true };
+                        Send(new { id, result = new { path = picker.ShowDialog(this)==DialogResult.OK ? picker.FileName : "" } });
+                    }
+                    else Send(new { id, result = await vpn.Execute(data,text=>Send(new { id, progress=text })) });
+                }
+                catch (InvalidDataException ex) { Send(new { id, error = ex.Message }); }
+                catch { Send(new { id, error = "Не удалось выполнить действие VPN. Проверьте настройки и повторите попытку." }); }
+                finally { if (Get("op") is "connect" or "disconnect" or "autoproxy") PublishNetwork(); }
+                return;
+            }
+            if (cmd=="tests" && vpn.Connected) throw new InvalidOperationException("Перед тестированием стратегий отключите VPN.");
+            if (cmd=="updateApp" && vpn.Active) throw new InvalidOperationException("Перед обновлением Zapret UI отключите VPN и прокси.");
+            if (cmd is "install" or "start" or "switchStrategy" && vpn.DirectConflict)
+                throw new InvalidOperationException("У VPN есть прямые исключения. Отключите VPN перед запуском Zapret.");
             string message = "";
             string output = "";
             switch (cmd)
             {
                 case "state": break;
+                case "autoXray":
+                    if (!VpnStore.Supported) throw new PlatformNotSupportedException();
+                    if (data.GetProperty("enabled").GetBoolean())
+                    {
+                        Directory.CreateDirectory(project.LocalDir);
+                        if (!File.Exists(project.XrayChecks)) File.Create(project.XrayChecks).Dispose();
+                    }
+                    else File.Delete(project.XrayChecks);
+                    break;
+                case "updateXray":
+                    if (vpn.Active || vpn.Starting) throw new InvalidOperationException("Перед обновлением Xray-core отключите VPN и прокси.");
+                    var core=xrayAvailable;
+                    if (core==null || core.Tag!=Get("version") || (NeedsRefresh(checkedXrayAt) && core!=await XrayFiles.Check()))
+                        throw new InvalidOperationException("Релиз Xray-core изменился. Повторите проверку.");
+                    splash=StartSplash(false,true);
+                    IProgress<int> corePercent=new Progress<int>(splash.UpdatePercent);
+                    IProgress<string> coreStage=new Progress<string>(splash.SetStage);
+                    await Task.Run(()=>XrayFiles.Download(XrayFiles.Root,core,corePercent.Report,coreStage.Report,CancellationToken.None));
+                    xrayAvailable=null;
+                    message="Установлено ядро Xray-core "+core.Tag+".";
+                    break;
                 case "autoApp":
                     if (data.GetProperty("enabled").GetBoolean()) File.Delete(project.PathOf(Project.DisableAppChecks));
                     else project.Write(Project.DisableAppChecks, "disabled");
@@ -240,6 +330,7 @@ internal sealed partial class MainWindow : Form
                 case "fake": project.SetFake(Get("type"), Get("file")); break;
                 case "hosts": message = await project.Hosts(); break;
                 case "ips": await project.UpdateIps(); message = "Список IPSet обновлён. Выбран режим «По списку»."; break;
+                case "switchStrategy": await project.SwitchStrategy(Get("previous"),Get("strategy")); break;
                 case "install": await project.Run(cmd, Get("strategy")); break;
                 case "disconnect":
                     await project.Run(cmd);
@@ -276,7 +367,8 @@ internal sealed partial class MainWindow : Form
             var state = await Task.Run(project.Snapshot);
             bool resumeFlow = completeUpdate != null &&
                 Environment.GetEnvironmentVariable("ZAPRET_UI_RESUME_FLOW") == Environment.GetCommandLineArgs().Last();
-            Send(new { id, state, message, output, resumeFlow, afterUpdate = completeUpdate != null });
+            Send(new { id, state, vpn = vpn.View(), message, output, resumeFlow, afterUpdate = completeUpdate != null });
+            if (cmd=="state") _=RefreshSubscriptionsAtStartup();
         }
         catch (Exception ex)
         {

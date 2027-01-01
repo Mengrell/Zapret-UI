@@ -8,7 +8,11 @@
     <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../AppUpdates.cs;../ReleaseTransfer.cs;../AppRestart.cs;../Project.cs;../Strategies.cs;../Commands.cs;../Updates.cs;../Reports.cs;../Profile.cs;../Tools.cs;Tests.cs" />
+    <PackageReference Include="YamlDotNet" Version="18.1.2" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <Compile Include="../Vpn*.cs;../AppUpdates.cs;../ReleaseTransfer.cs;../AppRestart.cs;../Project.cs;../Strategies.cs;../Commands.cs;../Updates.cs;../Reports.cs;../Profile.cs;../Tools.cs;Tests.cs;VpnLab.cs;ChromeProxyLab.cs" Exclude="../VpnTray.cs" />
+    <EmbeddedResource Include="../extension/worker.js" LogicalName="ProxyWorker.js" />
+    <EmbeddedResource Include="../data/countries.br" LogicalName="countries.br" />
     <EmbeddedResource Include="../payload/flowseal.zip" LogicalName="Flowseal.zip" />
     <EmbeddedResource Include="../Flowseal-LICENSE.txt;../ThirdPartyNotices.txt" LogicalName="%(Filename)%(Extension)" />
   </ItemGroup>

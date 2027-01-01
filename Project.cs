@@ -18,6 +18,7 @@ internal sealed partial class Project(string root)
         Regex.Match(script, @"(?im)^set ""?LOCAL_VERSION=([^""\r\n]+)").Groups[1].Value.Trim();
     internal string Version => VersionOf(Read("service.bat"));
     internal const string DisableAppChecks = ".ui-checks-disabled";
+    internal string XrayChecks => Path.Combine(LocalDir,".xray-checks-enabled");
     internal bool Auto => File.Exists(PathOf(Automatic));
     internal string[] Strategies => Directory.GetFiles(root, "*.bat")
         .Select(f => Path.GetFileNameWithoutExtension(f))
@@ -84,6 +85,8 @@ internal sealed partial class Project(string root)
         return new
         {
             appVersion = AppUpdates.Current, autoApp = !File.Exists(PathOf(DisableAppChecks)),
+            autoXray = VpnStore.Supported && File.Exists(XrayChecks), xraySupported=VpnStore.Supported,
+            xrayVersion = XrayFiles.InstalledVersion,
             version = Version, auto = Auto, strategies = Strategies, game, tcp, udp, modes,
             youtube = modes.Contains(yt) ? yt : "disabled", ip = IpMode(list), count = list.Count(c => c == '\n') + (list.Length > 0 && !list.EndsWith('\n') ? 1 : 0),
             files, discord = Current("DISCORD"), games = Current("GAME"), lists = UserLists,
@@ -135,7 +138,7 @@ internal sealed partial class Project(string root)
     }
 
     static string Installed => Registry.GetValue(@"HKEY_LOCAL_MACHINE\SYSTEM\CurrentControlSet\Services\zapret", "zapret-discord-youtube", "") as string ?? "";
-    static bool Running(string name)
+    internal static bool Running(string name)
     {
         var processes = Process.GetProcessesByName(name);
         foreach (var p in processes) p.Dispose();

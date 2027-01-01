@@ -9,9 +9,9 @@ internal sealed class UpdateSplash : Form
     internal int Percent { get; private set; }
     string stage = "Проверяем релиз…";
     int Px(int units) => (int)Math.Round(units * DeviceDpi / 96d);
-    internal UpdateSplash(Form main, bool app)
+    internal UpdateSplash(Form main, bool app, bool xray=false)
     {
-        component = app ? "Zapret UI" : "компонентов Flowseal";
+        component = xray ? "Xray-core" : app ? "Zapret UI" : "компонентов Flowseal";
         Text = "Обновление " + component;
         Icon = main.Icon;
         ShowInTaskbar = main.ShowInTaskbar;
@@ -90,9 +90,9 @@ internal sealed class UpdateSplash : Form
 
 internal sealed partial class MainWindow
 {
-    UpdateSplash StartSplash(bool app)
+    UpdateSplash StartSplash(bool app, bool xray=false)
     {
-        var splash = new UpdateSplash(this,app);
+        var splash = new UpdateSplash(this,app,xray);
         try
         {
             Hide();

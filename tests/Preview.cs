@@ -1,5 +1,33 @@
 using Microsoft.Web.WebView2.Core;
 namespace Zapret;
+internal sealed partial class VpnController
+{
+    internal string DemoUser=Guid.NewGuid().ToString();
+    internal void UseTestSubscriptions()=>SubscriptionTransport=()=>new DemoSubscription(DemoUser);
+
+    sealed class DemoSubscription(string user) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage req,CancellationToken cancel)
+        {
+            var url=req.RequestUri!;
+            if (url.Host=="demo.example" && url.AbsolutePath=="/favicon.ico")
+            {
+                const string svg="<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect width='32' height='32' rx='8' fill='#65e8c1'/><path d='M6 22 13 8l5 8 3-5 5 11Z' fill='#103033'/></svg>";
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content=new StringContent(svg) });
+            }
+            if (url.Host!="demo.example" || url.Port!=2096 || url.AbsolutePath is not ("/first" or "/api/sub/second"))
+                return Task.FromResult(new HttpResponseMessage(System.Net.HttpStatusCode.NotFound));
+            bool first=url.AbsolutePath=="/first";
+            var title=first?"Домашняя сеть":"Рабочая сеть";
+            var host=first?"paris":"moscow";
+            string data=$"vless://{user}@{host}.example:443?security=tls#"+(first?"Paris":"Россия · Москва");
+            var result=new HttpResponseMessage(System.Net.HttpStatusCode.OK) { Content=new StringContent(data) };
+            result.Headers.TryAddWithoutValidation("profile-title","base64:"+Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(title)));
+            return Task.FromResult(result);
+        }
+    }
+}
+
 internal static partial class Program
 {
     static partial void SelectTestProfile(ref Project project)
@@ -8,6 +36,7 @@ internal static partial class Program
         project.Prepare();
         project.Write(Project.DisableAppChecks,"disabled");
         File.Delete(project.PathOf(Project.Automatic));
+        File.Delete(project.XrayChecks);
     }
 }
 internal sealed partial class MainWindow
@@ -82,6 +111,7 @@ internal sealed partial class MainWindow
 
     partial void ConfigurePreview()
     {
+        vpn.UseTestSubscriptions();
         ShowInTaskbar = false;
         Opacity = 0;
         bool child = completeUpdate != null;
@@ -165,6 +195,20 @@ internal sealed partial class MainWindow
                     await Expect($"!waiting && state.auto==={value} && !state.autoApp && document.querySelector('[data-do=auto]').getAttribute('aria-checked')==='{value}'","Flowseal auto checks");
                     if (project.Auto != enabled) throw new Exception("Auto setting not saved");
                 }
+                await Expect("!state.autoXray && !xrayChecking && xrayInfo.includes('не выполнялась') && document.querySelector('[data-do=autoXray]').getAttribute('aria-checked')==='false'","Xray auto off by default");
+                foreach (bool enabled in new[]{true,false})
+                {
+                    await browser.ExecuteScriptAsync("document.querySelector('[data-do=autoXray]').click()");
+                    await Expect($"!waiting && state.autoXray==={enabled.ToString().ToLowerInvariant()} && !state.auto && !state.autoApp","Independent Xray toggle");
+                    if (File.Exists(project.XrayChecks)!=enabled) throw new Exception("Xray switch not saved");
+                }
+                await CaptureWindow(browser,"updates-xray");
+                await browser.ExecuteScriptAsync("window.originalCall=call;call=(cmd,...args)=>cmd==='checkXray'?Promise.resolve({version:'27.1.1'}):originalCall(cmd,...args);document.querySelector('[data-do=checkXray]').click()");
+                await Expect("modal.open && modal.innerText.includes('Xray-core') && document.querySelector('#foot .has-update').title.includes('Xray-core')","Manual Xray offer");
+                await browser.ExecuteScriptAsync("modal.close();call=originalCall;delete window.originalCall");
+                await Expect("!modal.open && document.querySelector('[data-do=offerXray]')","Postponed Xray update");
+                await CaptureWindow(browser,"offer-xray");
+                await browser.ExecuteScriptAsync("xrayInfo='Проверка ещё не выполнялась';xrayAvailable='';refreshOffers()");
                 File.AppendAllText(log,"Update switches passed\n");
                 await browser.ExecuteScriptAsync("go('tune');$('toast').hidden=true");
                 var list="lists/"+Project.UserLists[0];
@@ -214,16 +258,17 @@ internal sealed partial class MainWindow
                 await Expect("!waiting && $('toast').className==='bad'","Missing release");
                 if (!Visible || Application.OpenForms.OfType<UpdateSplash>().Any()) throw new Exception("Splash after error");
                 await browser.ExecuteScriptAsync("$('toast').hidden=true");
-                foreach(var app in new[]{true,false})
+                foreach(var kind in new[]{"app","flow","xray"})
                 {
-                    var splash=StartSplash(app);
+                    var splash=StartSplash(kind=="app",kind=="xray");
+                    if (kind=="xray" && !splash.Text.Contains("Xray-core")) throw new Exception("Xray splash title");
                     if (Visible || !splash.Visible) throw new Exception("Main window is still visible");
                     splash.UpdatePercent(63);
                     splash.Refresh();
                     if (splash.Percent!=63) throw new Exception("Download progress");
                     using var frame=new Bitmap(splash.Width,splash.Height);
                     splash.DrawToBitmap(frame,splash.ClientRectangle);
-                    frame.Save(Path.Combine(AppContext.BaseDirectory,app?"splash.png":"flow-splash.png"),System.Drawing.Imaging.ImageFormat.Png);
+                    frame.Save(Path.Combine(AppContext.BaseDirectory,kind=="app"?"splash.png":kind+"-splash.png"),System.Drawing.Imaging.ImageFormat.Png);
                     FinishSplash(splash);
                     if(!Visible || !splash.IsDisposed) throw new Exception("Failed to restore main window");
                 }
@@ -260,6 +305,194 @@ internal sealed partial class MainWindow
                 await Expect(footerOrder,"Sidebar order");
                 File.AppendAllText(log,"Partial coverage ranking passed\n");
                 await CaptureWindow(browser,"supported");
+                await browser.ExecuteScriptAsync("""
+                    refreshing=true;state.status='absent';state.installed='';render();
+                    window.realCall=call; window.switchCalls=[];
+                    call=async (cmd,p)=>{
+                      switchCalls.push([cmd,p?.previous,p?.strategy]);
+                      if(cmd!=='switchStrategy')throw Error('Unexpected command');
+                      return {state:{...state,installed:p.strategy}};
+                    };
+                    window.chooseStrategy=i=>{const el=$('strategy');el.value=i?'general (ALT14)':'general (ALT7)';el.dispatchEvent(new Event('change'))};
+                    chooseStrategy(1);
+                    """);
+                await Expect("selected==='general (ALT14)' && !switchCalls.length","Offline selection");
+                await browser.ExecuteScriptAsync("state.installed=selected;state.status='running';render();chooseStrategy(0)");
+                await Expect("!waiting && selected===state.installed && selected==='general (ALT7)' && switchCalls.length===1 && switchCalls[0].join('|')==='switchStrategy|general (ALT14)|general (ALT7)'","Active strategy change");
+                await browser.ExecuteScriptAsync("chooseStrategy(0)");
+                await Expect("switchCalls.length===1","No duplicate switch");
+                await browser.ExecuteScriptAsync("refreshing=false;call=realCall;delete window.realCall;delete window.chooseStrategy;delete window.switchCalls;"+demo);
+                File.AppendAllText(log,"Strategy switch passed\n");
+                await browser.ExecuteScriptAsync("go('vpn')");
+                await Expect("document.querySelector('.vpn-hero .globe') && document.querySelectorAll('#nav button').length===7","VPN navigation");
+                const string vpnLayout="(()=>{const box=s=>document.querySelector('.vpn-hero '+s).getBoundingClientRect();return $('title').parentElement.hidden && box('.vpn-server').bottom<=box('.globe').top && box('.globe').bottom<=box('.primary').top && box('.primary').bottom<box('.launch').top && box('.launch').bottom<=innerHeight && document.querySelectorAll('.vpn-hero .launch button').length===2})()";
+                await Expect(vpnLayout,"VPN layout");
+                await CaptureWindow(browser,"vpn");
+                await browser.ExecuteScriptAsync("document.querySelector('[data-do=\"net:mode:foreign\"]').click()");
+                await Expect("!waiting && net.mode==='foreign' && document.querySelector('.launch [aria-pressed=true]').innerText.includes('Зарубежный')","Foreign VPN");
+                await browser.ExecuteScriptAsync("go('routes')");
+                await Expect("!document.querySelector('[data-do^=\"net:mode:\"],[data-do=\"net:zones\"]') && $('content').innerText.includes('Только выбранные') && $('content').innerText.includes('Зарубежный')","No overrides for foreign mode");
+                await browser.ExecuteScriptAsync("go('vpn')");
+                await browser.ExecuteScriptAsync("document.querySelector('[data-do=\"net:mode:selected\"]').click()");
+                await Expect("!waiting && net.mode==='selected'","Selective VPN");
+                await browser.ExecuteScriptAsync("go('vpn');document.querySelector('[data-do=\"net:ports\"]').click()");
+                await Expect("modal.open && $('v-http') && $('v-socks')","VPN ports");
+                await browser.ExecuteScriptAsync("modal.close()");
+                await browser.ExecuteScriptAsync("action('net:import')");
+                await Expect("modal.open && $('v-import') && !$('v-agent')","VPN import");
+                await browser.ExecuteScriptAsync("$('v-import').value='vless://'+'"+Guid.NewGuid()+"'+'@paris.example:443?security=tls&support-x25519mlkem768=true#Paris\\nvless://'+'"+Guid.NewGuid()+"'+'@sg.example:443?security=tls#SG%20Singapore';modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting && $('v-pick') && !modal.innerHTML.includes('vless:')","VPN import preview");
+                await browser.ExecuteScriptAsync("modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting && !modal.open && page==='servers' && net.servers.some(s=>s.name==='Paris')","VPN import saved");
+                await browser.ExecuteScriptAsync("go('vpn')");
+                await Expect(vpnLayout+" && document.querySelector('.vpn-server').innerText.includes('Paris')","VPN profile");
+                await CaptureWindow(browser,"vpn-profile");
+                await browser.ExecuteScriptAsync("window.demoLive=net.live;net.live={...net.live,connected:true,id:net.selected};render()");
+                await Expect("document.querySelectorAll('.vpn-online .launch button:disabled').length===2 && document.querySelector('.vpn-online .primary').innerText.includes('Отключиться')","VPN connected layout");
+                await CaptureWindow(browser,"vpn-connected");
+                await browser.ExecuteScriptAsync("net.live=window.demoLive;delete window.demoLive;render();document.querySelector('.vpn-server').click()");
+                await Expect("page==='servers'","Server shortcut");
+                await browser.ExecuteScriptAsync("go('vpn');document.querySelector('.vpn-hero .primary').click()");
+                await Expect("modal.open && modal.innerText.includes('Нет правил VPN')","Empty selective mode");
+                await browser.ExecuteScriptAsync("modal.close();go('servers')");
+                await Expect("$('v-country') && document.querySelectorAll('.row .v-flag').length===2 && document.querySelector('.v-flag[data-cc=FR]').title==='Франция' && getComputedStyle(document.querySelector('.v-flag[data-cc=SG]')).backgroundImage.startsWith('url')","Server countries");
+                await CaptureWindow(browser,"vpn-servers");
+                await browser.ExecuteScriptAsync("$('v-country').value='FR';$('v-country').dispatchEvent(new Event('change',{bubbles:true}))");
+                await Expect("$('content').innerText.includes('Paris') && !$('content').innerText.includes('Singapore')","Country filter");
+                await browser.ExecuteScriptAsync("netAction('net:delete:'+net.servers.at(-1).id);modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.servers.length===1","Second server removed");
+                await browser.ExecuteScriptAsync("netAction('net:delete:'+net.servers.at(-1).id);modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting && !modal.open && net.servers.length===0","VPN import removed");
+                foreach (var (suffix,title) in new[]{("first","Домашняя сеть"),("api/sub/second","Рабочая сеть")})
+                {
+                    await browser.ExecuteScriptAsync("action('net:import');$('v-import').value='https://demo.example:2096/"+suffix+"';modal.querySelector('form').requestSubmit()");
+                    await Expect("!waiting && $('v-sub-name')?.value==='"+title+"' && $('v-pick') && !$('v-interval') && !$('v-loss')","Subscription preview title");
+                    await browser.ExecuteScriptAsync("modal.querySelector('form').requestSubmit()");
+                    await Expect("!waiting && !modal.open && net.sources.some(s=>s.name==='"+title+"')","Subscription added");
+                }
+                await Expect("net.sources.length===2 && net.servers.length===2 && document.querySelector('.row .v-place .v-flag[data-cc=RU]') && !Array.from(document.querySelectorAll('.card .row h3')).some(h=>h.innerText.includes('Россия'))&&$('v-country')&&$('content').innerText.includes('Paris')","Second subscription flag");
+                await browser.ExecuteScriptAsync("action('net:source:'+net.sources[1].id)");
+                await Expect("!$('content').innerText.includes('Paris')&&$('content').innerText.includes('Москва')","Filter by explicit source only");
+                await browser.ExecuteScriptAsync("action('net:source:'+net.sources[1].id)");
+                await Task.Delay(180);
+                await Expect("document.querySelectorAll('.card:first-child img.v-favicon').length===2 && !document.querySelector('.card:first-child .v-flag,.card:first-child .row p') && document.querySelectorAll('.card:first-child .row h3')[0].innerText==='Домашняя сеть'","Title and favicon only");
+                await CaptureWindow(browser,"vpn-subscriptions");
+                await browser.ExecuteScriptAsync("action('net:rename:'+net.sources[1].id);$('v-sub-name').value='Мой профиль';modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting && !modal.open && net.sources[1].name==='Мой профиль'","Rename subscription");
+                await browser.ExecuteScriptAsync("action('net:refresh:'+net.sources[1].id)");
+                await Expect("!waiting && $('v-sub-name')?.value==='Мой профиль'","Custom title on refresh");
+                await browser.ExecuteScriptAsync("modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.sources.length===2&&net.sources[1].name==='Мой профиль'&&!('interval' in net.sources[1])","Refresh keeps name");
+                vpn.DemoUser=Guid.NewGuid().ToString();
+                await browser.ExecuteScriptAsync("window.testChoice=net.selected;action('net:import');$('v-import').value='https://demo.example:2096/first';modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting && $('v-sub-name')?.value==='Домашняя сеть' && $('v-pick') && !$('v-interval') && !$('v-loss')","Second account at same URL");
+                await browser.ExecuteScriptAsync("$('v-sub-name').value='Второй профиль'");
+                await Task.Delay(180);
+                await CaptureWindow(browser,"vpn-import");
+                await browser.ExecuteScriptAsync("modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.servers.length===3&&net.sources.length===3&&net.selected===window.testChoice","New profile keeps original server");
+                await browser.ExecuteScriptAsync("action('net:refresh:'+net.sources[0].id)");
+                await Expect("!waiting&&$('v-loss')&&modal.innerText.includes('Обновление подписки')&&modal.innerText.includes('Paris')","Removal prompt on explicit refresh");
+                await browser.ExecuteScriptAsync("modal.close()");
+                await Expect("!waiting&&!modal.open&&net.servers.length===3&&net.selected===window.testChoice","Cancel keeps original");
+                File.AppendAllText(log,"Separate import for same URL, manual refresh and cancel passed\n");
+                for (int count=2;count>=0;count--)
+                {
+                    await browser.ExecuteScriptAsync("action('net:unsubscribe:'+net.sources.at(-1).id);modal.querySelector('form').requestSubmit()");
+                    await Expect("!waiting&&!modal.open&&net.sources.length==="+count,"Remove test subscription");
+                }
+                File.AppendAllText(log,"Two subscriptions, title, flag, refresh and exact path passed\n");
+                await browser.ExecuteScriptAsync("action('net:import');$('v-import').value='https://demo.example:2096/first\\nhttps://demo.example:2096/api/sub/second';modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&$('v-sub-name-1')?.value==='Домашняя сеть'&&$('v-sub-name-2')?.value==='Рабочая сеть'&&!$('v-loss')&&$('v-pick')","Bulk preview");
+                await Task.Delay(180);
+                await CaptureWindow(browser,"vpn-pair");
+                await browser.ExecuteScriptAsync("modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.servers.length===2&&net.sources.length===2&&!sourceFilter&&$('content').innerText.includes('Paris')&&$('content').innerText.includes('Москва')","Both profiles visible");
+                await Expect("document.querySelectorAll('[data-do=\"net:import\"]').length===1 && !document.querySelector('#content [data-do=\"net:import\"]')","No extra import with subscriptions");
+                await CaptureWindow(browser,"servers-header");
+                for (int count=1;count>=0;count--)
+                {
+                    await browser.ExecuteScriptAsync("action('net:unsubscribe:'+net.sources.at(-1).id);modal.querySelector('form').requestSubmit()");
+                    await Expect("!waiting&&!modal.open&&net.sources.length==="+count,"Remove test pair");
+                }
+                File.AppendAllText(log,"Two subscription URLs in one paste passed\n");
+                await Expect("document.querySelectorAll('[data-do=\"net:import\"]').length===1 && document.querySelector('#v-head [data-do=\"net:import\"]')","Only header imports");
+                await browser.ExecuteScriptAsync("document.querySelector('#v-head button').click()");
+                await Expect("modal.open && $('v-import')","Header import opens");
+                await browser.ExecuteScriptAsync("modal.close();go('routes')");
+                await Expect("document.querySelectorAll('.rule-kinds button').length===2 && document.querySelectorAll('[data-do=\"net:rule\"]').length===1 && document.querySelector('.rule-panel .primary').getBoundingClientRect().left>document.querySelector('.rule-kinds').getBoundingClientRect().right","Shared add button on right");
+                await browser.ExecuteScriptAsync("document.querySelector('.rule-panel .primary').click()");
+                await Expect("modal.open && $('v-site') && !$('v-app') && !$('v-kind') && $('v-first') && $('v-backup')","Site rule form");
+                await browser.ExecuteScriptAsync("$('v-site').value='https://example.com/abc';modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting && !modal.open && net.rules.some(r=>r.target==='example.com')","VPN rule saved");
+                await CaptureWindow(browser,"vpn-routes");
+                await browser.ExecuteScriptAsync("document.querySelector('[data-do=\"net:ruleKind:app\"]').click()");
+                await Expect("!$('content').innerText.includes('example.com') && document.querySelector('.rule-kinds [aria-pressed=true]').innerText.includes('Приложение')","Applications filter");
+                await browser.ExecuteScriptAsync("document.querySelector('.rule-panel .primary').click()");
+                await Expect("modal.open && $('v-app') && !$('v-site') && !$('v-kind') && document.querySelector('[data-do=\"net:pick\"]')","Application form");
+                await CaptureWindow(browser,"vpn-add-app");
+                await browser.ExecuteScriptAsync("$('v-app').value='C:/Apps/Test.exe';$('v-ports').value='443';modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.rules.some(r=>r.kind==='app'&&r.ports==='443') && $('content').innerText.includes('Test.exe') && !$('content').innerText.includes('example.com')","Application rule saved");
+                await CaptureWindow(browser,"vpn-routes-app");
+                await browser.ExecuteScriptAsync("document.querySelector('.rule-panel [data-do^=\"net:rule:\"]').click()");
+                await Expect("modal.open && $('v-app').value.endsWith('Test.exe') && $('v-ports').value==='443'","Edit application");
+                await browser.ExecuteScriptAsync("modal.close();document.querySelector('.rule-panel [data-do^=\"net:remove:\"]').click();modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.rules.length===1","Remove application");
+                await browser.ExecuteScriptAsync("document.querySelector('[data-do=\"net:ruleKind:site\"]').click()");
+                await Expect("$('content').innerText.includes('example.com')","Restore sites filter");
+                await browser.ExecuteScriptAsync("netAction('net:remove:'+net.rules.at(-1).id);modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting && !modal.open && net.rules.length===0","VPN rule removed");
+                var testBrowser=System.Text.Json.JsonSerializer.Serialize(VpnController.Browsers().FirstOrDefault()??Application.ExecutablePath);
+                await browser.ExecuteScriptAsync("go('proxy');browsers=[];render();document.querySelector('#v-head button').click()");
+                await Expect("modal.open && $('px-host') && !$('px-browser') && $('px-name')","Add proxy without auto detection");
+                await browser.ExecuteScriptAsync("modal.close();browsers=["+testBrowser+"];render()");
+                await Task.Delay(180);
+                await CaptureWindow(browser,"proxy-page");
+                await browser.ExecuteScriptAsync("document.querySelector('#v-head button').click()");
+                await Expect("modal.open && $('px-pass') && $('px-server').hidden && !$('px-where') && $('px-type').value==='http'","Proxy profile");
+                await Task.Delay(180);
+                await Expect("!$('px-browser') && !$('px-assign')","Browser-independent proxy form");
+                await CaptureWindow(browser,"proxy-settings");
+                await browser.ExecuteScriptAsync("$('px-name').value='Рабочий';$('px-host').value='proxy.example';$('px-port').value='8080';$('px-user').value='fixture';$('px-pass').value='example';modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.proxies.length===0&&net.library.length===1&&net.library[0].hasAuth&&!('password' in net.library[0])","Save proxy");
+                await CaptureWindow(browser,"proxy-library");
+                await browser.ExecuteScriptAsync("action('net:assign:0')");
+                await Expect("modal.open && $('px-assign').value===net.library[0].id && !$('px-pass')","Assign saved proxy");
+                await CaptureWindow(browser,"proxy-assign");
+                await browser.ExecuteScriptAsync("modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.proxies.length===1&&net.proxies[0].id===net.library[0].id","Saved proxy assigned");
+                await browser.ExecuteScriptAsync("action('net:domains:0');$('px-in').value='https://www.wowhead.com/';$('px-in-add').click();$('px-in').value='*.WWW.WOWHEAD.COM wowhead.com *.t.me';$('px-in-add').click()");
+                await Expect("modal.open && !$('px-pass') && !$('px-where') && !$('px-out') && !modal.innerText.includes('Исключени') && $('px-in-list').innerText.includes('*.wowhead.com') && !$('px-in-list').innerText.includes('www.wowhead.com') && document.querySelectorAll('#px-in-list [data-remove]').length===2","Separate domain editor");
+                await Task.Delay(180);
+                await CaptureWindow(browser,"proxy-domains");
+                await browser.ExecuteScriptAsync("document.querySelector('#px-in-list [data-remove]').click();modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.proxies[0].domains[0]==='*.t.me'&&net.proxies[0].hasAuth","Domain scope preserved auth");
+                await browser.ExecuteScriptAsync("action('net:domains:0');document.querySelector('#px-in-list [data-remove]').click();modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&!net.proxies[0].domains.length&&net.proxies[0].hasAuth","Empty proxy list");
+                await browser.ExecuteScriptAsync("action('net:domains:0');$('px-in').value='https://web.telegram.org/';$('px-in-add').click()");
+                await Expect("$('px-in-list').innerText.trim()==='*.web.telegram.org'&&!modal.querySelector('[data-subdomains],.v-domain-help')","Automatically include subdomains");
+                await browser.ExecuteScriptAsync("$('px-in').value='WEB.TELEGRAM.ORG *.web.telegram.org';$('px-in-add').click()");
+                await Expect("$('px-in-list').children.length===1","One entry per domain");
+                await Task.Delay(170);
+                await CaptureWindow(browser,"telegram-domains");
+                await browser.ExecuteScriptAsync("$('px-in').value='https://WWW.shop.example.com/items?sort=1';modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.proxies[0].domains.join()==='*.web.telegram.org,*.shop.example.com'","Save URL without clicking Add");
+                await browser.ExecuteScriptAsync("window.realXray=net.live.xrayVersion;net.live.xrayVersion='26.12.31';automaticProxy(0)");
+                await Expect("modal.open && !modal.innerText.includes('GeoSite')","Installed Xray in proxy confirmation");
+                await browser.ExecuteScriptAsync("modal.close();net.live.xrayVersion='';automaticProxy(0)");
+                await Expect("modal.open && modal.innerText.includes('GeoSite')","Proxy download notice");
+                await browser.ExecuteScriptAsync("modal.close();net.live.xrayVersion=realXray;delete window.realXray;action('net:domains:0')");
+                await Expect("$('px-in-list').children.length===2&&$('px-in-list').innerText.includes('*.shop.example.com')","Generic mask after reopening");
+                await Task.Delay(170);
+                await CaptureWindow(browser,"proxy-domain-masks");
+                await browser.ExecuteScriptAsync("$('px-in-list').querySelector('[data-remove]').click()");
+                await Expect("$('px-in-list').children.length===1&&!$('px-in-list').innerText.includes('telegram')","Delete one mask");
+                await browser.ExecuteScriptAsync("modal.close();action('net:forget:0');modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.proxies.length===0&&net.library.length===1","Unlink browser profile");
+                await browser.ExecuteScriptAsync("action('net:deleteProxy:'+net.library[0].id);modal.querySelector('form').requestSubmit()");
+                await Expect("!waiting&&!modal.open&&net.library.length===0","Delete saved proxy");
+                await browser.ExecuteScriptAsync("modal.close();go('home')");
+                File.AppendAllText(log,"VPN navigation passed\n");
                 foreach (var (name, command) in new[]{
                     ("home",demo),
                     ("strategy", "document.getElementById('strategy').showPicker();document.getElementById('strategy').matches(':open')"),
@@ -279,7 +512,15 @@ internal sealed partial class MainWindow
                     ("narrow","refreshOffers();document.getElementById('strategy').showPicker()")
                 })
                 {
-                    if (name == "narrow") ClientSize = new Size(820 * DeviceDpi / 96, 570 * DeviceDpi / 96);
+                    if (name == "narrow")
+                    {
+                        ClientSize = new Size(820 * DeviceDpi / 96, 570 * DeviceDpi / 96);
+                        await browser.ExecuteScriptAsync("go('vpn')");
+                        await Expect("document.querySelector('#foot button:last-child').getBoundingClientRect().bottom<=innerHeight","VPN narrow navigation");
+                        await Expect(vpnLayout,"VPN narrow layout");
+                        await CaptureWindow(browser,"vpn-narrow");
+                        await browser.ExecuteScriptAsync("go('home')");
+                    }
                     File.AppendAllText(log, name+" "+await browser.ExecuteScriptAsync(command)+"\n");
                     if (name is "installed" or "stopped")
                     {
@@ -325,12 +566,48 @@ internal sealed partial class MainWindow
                     if (name=="tools")
                         await Expect("!document.querySelector('[data-do=remove]') && !$('content').innerText.includes('Полная очистка')","No manual cleanup");
                 }
+                if (!ToTray(true,false,false,CloseReason.UserClosing) || ToTray(false,false,false,CloseReason.UserClosing) ||
+                    ToTray(true,true,false,CloseReason.UserClosing) || ToTray(true,false,true,CloseReason.UserClosing) ||
+                    ToTray(true,false,false,CloseReason.WindowsShutDown)) throw new Exception("Tray close policy");
+                await browser.ExecuteScriptAsync("modal.close();go('home');networkEvent({...net.live,connected:true,browsers:['test']})");
+                await Expect("document.querySelectorAll('#nav .v-online').length===2 && document.querySelector('.hero')","Separate network indicators");
+                await browser.ExecuteScriptAsync("networkEvent({...net.live,connected:false,browsers:[]})");
+                var lab=Path.GetFullPath(Path.Combine(AppContext.BaseDirectory,"..","xray-check-"+VpnXray.Version));
+                bool withCore=XrayFiles.Valid(lab);
+                if (withCore)
+                {
+                    await vpn.StartTrayFixture(lab);
+                    close.PerformClick();
+                    if (Visible || !vpn.Active) throw new Exception("Proxy did not stay alive");
+                }
+                else Hide();
+                using (var wake=EventWaitHandle.OpenExisting(@"LocalZapret.UI.Preview.Restore"))
+                {
+                    wake.Set();
+                    for (int i=0;i<30 && !Visible;i++) await Task.Delay(60);
+                    if (!Visible) throw new Exception("Second launch signal");
+                }
+                if (withCore) { await vpn.Stop("fixture"); if (vpn.Active) throw new Exception("Proxy stop failed"); }
+                File.AppendAllText(log,"Tray policy, indicators and restore passed\n");
                 CheckFrame();
                 File.AppendAllText(log, "Rounded corners, edges and sizing checks passed\nFrame checks passed\n");
                 FormClosed += (_,_) => File.AppendAllText(log, "Close passed\n");
                 close.PerformClick();
             }
-            catch(Exception e) { File.AppendAllText(log, e.ToString()); Close(); }
+            catch(Exception e) { File.AppendAllText(log, e.ToString()); exiting=true; Close(); }
         };
+    }
+}
+
+internal sealed partial class VpnController
+{
+    internal async Task StartTrayFixture(string lab)
+    {
+        int port=XrayProcess.FreePort();
+        var config=new { log=new { loglevel="none" },inbounds=new[]{VpnXray.Local(port,"local")},outbounds=new[]{new { protocol="blackhole" }} };
+        var core=await XrayProcess.Start(Path.Combine(lab,"xray.exe"),config,false,CancellationToken.None);
+        try { await core.Ready(port,CancellationToken.None); }
+        catch { core.Dispose(); throw; }
+        sessions.Add("fixture",new Session(core,null,"","",port,0));
     }
 }

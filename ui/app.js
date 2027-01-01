@@ -31,6 +31,7 @@ let state,page='home',selected='',serial=0,nextVersion='',checkInfo='Прове�
 let timer,waiting=false,listNotice=false,resumeFlow=false,pendingUpdate=false;
 const callbacks=new Map();
 let appVersionAvailable='',appInfo='Проверка ещё не выполнялась',appChecking=false,pendingApp=false;
+let xrayAvailable='',xrayInfo='Проверка ещё не выполнялась',xrayChecking=false;
 let lastOutput='',lastTitle='';
 function report(title,output){
   modal.innerHTML=`<div class="heading"><h2>${esc(title)}</h2>${btn('close','','close','icon')}</div><pre>${esc(output)}</pre><div class="actions">${btn('close','Закрыть','','primary')}</div>`;
@@ -48,6 +49,11 @@ const modal=$('modal');
 new MutationObserver(()=>window.chrome.webview.postMessage({id:0,cmd:'dialog',open:modal.open}))
   .observe(modal,{attributes:true,attributeFilter:['open']});
 window.chrome.webview.addEventListener('message',({data})=>{
+  if(data.subscriptions){
+    if(!waiting&&!modal.open){net=data.subscriptions;if(vpnTabs.includes(page))render()}
+    return;
+  }
+  if(data.network){networkEvent(data.network);return}
   if(data.activated){refreshOnReturn();return}
   if(data.listsChanged){listNotice=true;notifyList();return}
   if(data.progress){if($('progress'))$('progress').textContent=data.progress;return}
@@ -72,7 +78,7 @@ function toast(text,bad=false){
   timer=setTimeout(()=>$('toast').hidden=true,bad?9000:5200);
 }
 const btn=(action,label,symbol='',style='secondary')=>`<button type="button" data-do="${action}" class="${style}">${symbol?icon(symbol,16):''}${label}</button>`;
-const row=(symbol,title,desc,action='',color='')=>`<div class="row"><span class="box ${color}">${icon(symbol,20)}</span><div class="desc"><h3>${title}</h3>${desc?`<p>${desc}</p>`:''}</div>${action}</div>`;
+const row=(symbol,title,desc,action='',color='',visual='')=>`<div class="row"><span class="box ${color}">${visual||icon(symbol,20)}</span><div class="desc"><h3>${title}</h3>${desc?`<p>${desc}</p>`:''}</div>${action}</div>`;
 const card=(title,body,action='',extra='')=>`<section class="card ${extra}"><div class="heading"><h2>${title}</h2>${action}</div>${body}</section>`;
 function select(id,options,chosen,label){
   return `<select id="${id}" aria-label="${label}">${Object.entries(options).map(([key,value])=>`<option value="${esc(key)}" ${key===chosen?'selected':''}>${esc(value)}</option>`).join('')}</select>`;
@@ -99,10 +105,11 @@ function appOfferLabel(){
 }
 function updateCards(){
   const confirmation='Установка требует подтверждения.';
-  const panel=(type,title,description,action,color)=>`<section class="card release">${row(type,esc(title),description,btn(action,'Обновить','download','primary'),color)}</section>`;
+  const panel=(type,title,description,action,color,label='Обновить')=>`<section class="card release">${row(type,esc(title),description,btn(action,label,'download','primary'),color)}</section>`;
   return (appVersionAvailable && !appChecking ? panel('layers','Zapret UI · '+appOfferLabel(),confirmation+
     ' Перезапустится только окно приложения. Служба продолжит работать.','offerApp','purple') : '')+
-    (nextVersion && !checking ? panel('download','Компоненты Flowseal · Zapret '+nextVersion,confirmation+' Перед установкой остановите службу и закройте стратегии.','offer','mint') : '');
+    (nextVersion && !checking ? panel('download','Компоненты Flowseal · Zapret '+nextVersion,confirmation+' Перед установкой остановите службу и закройте стратегии.','offer','mint') : '')+
+    (xrayAvailable && !xrayChecking ? panel('vpn','Xray-core '+xrayAvailable,confirmation+' Перед установкой отключите VPN и прокси.','offerXray','blue',state.xrayVersion?'Обновить':'Установить') : '');
 }
 function externalRows(){
   return (state.external||[]).map((proc,i)=>`<section class="card external">${row('terminal',
@@ -152,7 +159,13 @@ function updates(){
     btn('open-ui-releases','Релизы на GitHub','arrow','text'),'app-updates')+
     card('Компоненты Flowseal',
     row('download','Zapret '+esc(state.version),esc(checking?'Проверяем GitHub…':checkInfo),checking?'':btn('check','Проверить','refresh',nextVersion?'secondary':'primary'),'mint')+
-    autoRow(),btn('open-releases','Релизы на GitHub','arrow','text'));
+    autoRow(),btn('open-releases','Релизы на GitHub','arrow','text'),'app-updates')+
+    (state.xraySupported?card('Ядро VPN и прокси',
+    row('vpn','Xray-core '+(state.xrayVersion?esc(state.xrayVersion):'· не установлено'),esc(xrayChecking?'Проверяем GitHub…':xrayInfo),
+      xrayChecking?'':btn('checkXray','Проверить','refresh',xrayAvailable?'secondary':'primary'),'blue')+
+    row('refresh','Автопроверка Xray-core','При запуске приложения',
+      `<button class="switch" data-do="autoXray" role="switch" aria-label="Автопроверка Xray-core" aria-checked="${state.autoXray}"></button>`,'blue'),
+    btn('open-xray-releases','Релизы на GitHub','arrow','text'),'app-updates'):'');
 }
 function tools(){
   return card('Диагностика и тесты',(lastOutput?row('file',lastTitle,'Последний запуск в этом сеансе',btn('last','Посмотреть')):'')+row('pulse','Диагностика','Проверить службы Windows и возможные конфликты',btn('diagnostics','Запустить','play'),'mint')+
@@ -167,24 +180,33 @@ function pageButton(key,size){
 }
 function markUpdates(){
   const tab=document.querySelector('#foot [data-do="go-download"]');
-  const available=[appVersionAvailable&&'Zapret UI',nextVersion&&'Flowseal'].filter(Boolean);
+  const available=[appVersionAvailable&&'Zapret UI',nextVersion&&'Flowseal',xrayAvailable&&'Xray-core'].filter(Boolean);
   tab.classList.toggle('has-update',available.length>0);
-  tab.title=available.length?'Доступно обновление для '+available.join(' и '):pages.download;
+  tab.title=available.length?'Доступно обновление для '+available.join(', '):pages.download;
   tab.setAttribute('aria-label',available.length?pages.download+'. '+tab.title:pages.download);
 }
 function render(){
   if(!state)return;
   cancelAnimationFrame(frame);
-  $('nav').innerHTML=['home','tune','tool'].map(key=>pageButton(key,19)).join('');
+  $('nav').innerHTML=['home','tune','tool'].map(key=>pageButton(key,19)).join('')+'<hr>'+vpnTabs.map(key=>pageButton(key,19)).join('');
+  vpnNav();
   $('foot').innerHTML=`<hr><button data-do="open-repo" title="GitHub">${icon('github',17)}GitHub</button>${pageButton('download',17)}<button data-do="open-folder" title="Локальная папка">${icon('folder',17)}Локальная папка</button>`;
   markUpdates();
-  $('title').textContent=page==='home'?'':pages[page];
-  $('title').parentElement.hidden=page==='home';
-  $('content').innerHTML=({home,tune:settings,download:updates,tool:tools})[page]();
-  if($('strategy')) $('strategy').onchange=e=>{
-    selected=e.target.value;
-    render();
-    $('strategy').focus({preventScroll:true});
+  const heroPage=page==='home'||(page==='vpn'&&net&&!net.error);
+  $('title').textContent=heroPage?'':pages[page];
+  $('title').parentElement.hidden=!!heroPage;
+  $('content').innerHTML=vpnTabs.includes(page)?vpnPage():({home,tune:settings,download:updates,tool:tools})[page]();
+  if($('strategy')) $('strategy').onchange=async e=>{
+    const strategy=e.target.value;
+    if(waiting){e.target.value=selected;return}
+    if(state.status==='running' && strategy!==state.installed){
+      e.target.value=selected;
+      await perform('switchStrategy',{strategy,previous:state.installed});
+    }else{
+      selected=strategy;
+      render();
+    }
+    $('strategy')?.focus({preventScroll:true});
   };
   if($('art'))animateOverview();
 }
@@ -208,6 +230,8 @@ async function refreshOnReturn(){
 }
 function accept(data){
   state=data.state;
+  if(data.vpn)net=data.vpn;
+  if(state.status==='running' && state.strategies.includes(state.installed))selected=state.installed;
   if(!state.strategies.includes(selected))selected=state.strategies.includes(state.installed)?state.installed:state.reports.top[0]?.name||state.strategies[0]||'';
   render();
 }
@@ -239,12 +263,13 @@ async function perform(cmd,props={}){
   const previous=modal.querySelector('form');
   const interactive=['diagnostics','tests'].includes(cmd);
   const isSetting=['game','ip','youtube','fake'].includes(cmd);
-  if(cmd==='updateApp'||cmd==='update')modal.close();
-  else if(!isSetting && cmd!=='auto' && cmd!=='autoApp' && cmd!=='state')working(interactive?(cmd==='tests'?'Подготовка тестов… Проверка может занять несколько минут.':'Проверяем компоненты Windows…'):'Выполняем операцию…');
+  if(cmd==='updateApp'||cmd==='update'||cmd==='updateXray')modal.close();
+  else if(!isSetting && cmd!=='auto' && cmd!=='autoApp' && cmd!=='autoXray' && cmd!=='state')working(cmd==='switchStrategy'?'Переключаем стратегию…':interactive?(cmd==='tests'?'Подготовка тестов… Проверка может занять несколько минут.':'Проверяем компоненты Windows…'):'Выполняем операцию…');
   try{
     const result=await call(cmd,props);
     const changed=(isSetting||cmd==='ips')&&['game','tcp','udp','ipHash','youtube','discord','games']
       .some(key=>state[key]!==result.state[key]);
+    if(cmd==='updateXray'){xrayAvailable='';xrayInfo='Установлена последняя версия'}
     if(cmd==='update'){nextVersion='';checkInfo='Установлена последняя версия';pendingUpdate=false}
     if(cmd==='tests'&&props.kind==='standard')selected='';
     accept(result);
@@ -277,6 +302,33 @@ async function perform(cmd,props={}){
   }finally{
     waiting=false;
     showPending();
+  }
+}
+function offerXray(){
+  if(!xrayAvailable||modal.open||waiting)return;
+  if(net?.live?.connected||net?.live?.browsers?.length)return toast('Перед обновлением Xray-core отключите VPN и прокси.',true);
+  const label=state.xrayVersion?'Обновить':'Установить';
+  confirmAction(label+' Xray-core?',`Скачать Xray-core ${xrayAvailable} из XTLS/Xray-core вместе с базами GeoIP и GeoSite? Профили и правила сохранятся.`,
+    label,'updateXray',{version:xrayAvailable},false,'Позже');
+}
+async function checkXray(auto=false){
+  if(xrayChecking||!state.xraySupported)return;
+  xrayChecking=true;
+  refreshOffers();
+  try{
+    const result=await call('checkXray');
+    xrayAvailable=result.version||'';
+    xrayInfo=xrayAvailable?'Доступна версия '+xrayAvailable:state.xrayVersion?'Установлена последняя версия':'Подходящая версия не найдена';
+    if(!auto&&page==='download'){
+      if(xrayAvailable)offerXray();else toast('Xray-core · '+xrayInfo);
+    }
+  }catch(e){
+    xrayAvailable='';
+    xrayInfo=e.message;
+    if(!auto)toast(e.message,true);
+  }finally{
+    xrayChecking=false;
+    refreshOffers();
   }
 }
 function offerApp(){
@@ -343,11 +395,13 @@ async function check(auto=false){
 }
 function go(key){page=key;render();document.querySelector('main').scrollTop=0}
 async function action(key){
+  if(key==='net:cancel'){await call('cancelVpn');return}
   if(waiting)return;
+  if(key.startsWith('net:'))return netAction(key);
   if(key==='close'){modal.close();return}
   if(key==='refresh'){if(await perform('state'))toast('Состояние обновлено');return}
   if(key==='last'){report(lastTitle,lastOutput);return}
-  if(key.startsWith('go-')){go(key.slice(3));return}
+  if(key.startsWith('go-')){go(key.slice(3));if(page==='proxy'&&!net?.error&&!browsers.length)return netAction('net:browsers');return}
   if(key.startsWith('open-')||key.startsWith('list-')){
     const target=key.startsWith('list-')?state.lists[+key.slice(5)]:key.slice(5);
     await call('open',{target});return;
@@ -374,6 +428,9 @@ async function action(key){
     case 'youtube':
       dialog('YouTube WS',`<label>Режим${select('mode',mapNames(state.modes),state.youtube,'YouTube WS')}</label><small>Чтобы отключить YouTube WS, выберите disabled.</small>`,'Сохранить',()=>perform(key,{mode:$('mode').value}));break;
     case 'auto':await perform(key,{enabled:!state.auto});break;
+    case 'autoXray':await perform(key,{enabled:!state.autoXray});break;
+    case 'checkXray':await checkXray();break;
+    case 'offerXray':offerXray();break;
     case 'autoApp':
       await perform('autoApp',{enabled:!state.autoApp});
       break;
@@ -483,5 +540,6 @@ function animateOverview(){
   if(await perform('state')){
     if(state.auto||resumeFlow)check(true);
     if(state.autoApp)checkApp(true);
+    if(state.autoXray)checkXray(true);
   }
 })();
